@@ -81,7 +81,7 @@ Tests（価格は FakeDownloader で決め打ち）:
 
 **Files:** Modify `engine/moshimo/api.py`; Test `engine/tests/test_api.py`
 
-- 本文 `ActualIn{files: list[{filename, content_b64}] (1〜10件), benchmark: Literal[...]="TOPIX"}`。ValueError → 400（既存 BadRequest と同様）。
+- 本文 `ActualIn{files: list[{filename, content_b64}] (1〜10件), benchmark: Literal[...]="N225"}`。ValueError → 400（既存 BadRequest と同様）。
 - Tests: `test_actual_analyze_ok`（架空 JP CSV→200、summary/curve あり）、`test_actual_analyze_bad_csv_400`。
 
 ### Task 5: 画面
