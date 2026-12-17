@@ -259,3 +259,39 @@ def test_fund_trades_quantity_in_kuchi(client):
     assert t["price_unit"] == "1万口あたり"
     s = client.post("/backtest", headers=H, json=body()).json()["trades"][0]
     assert s.get("qty_unit") in (None, "株")
+
+
+RAKUTEN_JP = (
+    "約定日,受渡日,銘柄コード,銘柄名,市場名称,口座区分,取引区分,売買区分,信用区分,弁済期限,数量［株］,単価［円］,手数料［円］,税金等［円］,諸費用［円］,税区分,受渡金額［円］\r\n"
+    '"2020/1/6","2020/1/8","7203","トヨタ","東証","特定","現物","買付","-","-","100","100.0","0","0","0","-","10,000"\r\n'
+    '"2020/3/2","2020/3/4","7203","トヨタ","東証","特定","現物","売付","-","-","50","110.0","0","0","0","-","5,500"\r\n'
+).encode("cp932")
+
+
+@pytest.fixture
+def aclient(tmp_path):
+    st = PriceStore(tmp_path / "p.db", FakeDownloader(TABLE), split_downloader=lambda s: pd.Series(dtype=float))
+    return TestClient(create_app(st, TOKEN))
+
+
+def test_actual_analyze_ok(aclient):
+    import base64
+
+    f = {"filename": "tradehistory(JP).csv", "content_b64": base64.b64encode(RAKUTEN_JP).decode()}
+    r = aclient.post("/actual/analyze", headers=H, json={"files": [f], "benchmark": "TOPIX"})
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["trade_count"] == 2 and j["curve"] and j["summary"]["sells"] == 1
+    assert j["by_symbol"][0]["code"] == "7203"
+
+
+def test_actual_analyze_bad_csv_400(aclient):
+    import base64
+
+    f = {"filename": "x.csv", "content_b64": base64.b64encode(b"a,b\n1,2\n").decode()}
+    r = aclient.post("/actual/analyze", headers=H, json={"files": [f], "benchmark": "TOPIX"})
+    assert r.status_code == 400 and "楽天証券の取引履歴" in r.json()["error"]
+
+
+def test_actual_analyze_requires_files(aclient):
+    assert aclient.post("/actual/analyze", headers=H, json={"files": []}).status_code in (400, 422)

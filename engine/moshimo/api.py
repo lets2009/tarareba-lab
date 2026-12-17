@@ -15,6 +15,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from . import __version__
+from .actual import analyze
+from .rakuten import parse_rakuten
 from .funds import FundExists, FundStore, NeedMapping, parse_fund_csv
 from .data import DataUnavailable, PriceStore, fix_price_anomalies, to_jpy
 from .metrics import compute_metrics, drawdown
@@ -59,6 +61,16 @@ class FundImportIn(BaseModel):
     name: str | None = None
     mapping: dict | None = None
     overwrite: bool = False
+
+
+class UploadFile(BaseModel):
+    filename: str = ""
+    content_b64: str
+
+
+class ActualIn(BaseModel):
+    files: list[UploadFile] = Field(min_length=1, max_length=10)
+    benchmark: Literal["N225", "TOPIX", "SPX", "ACWI"] = "N225"
 
 
 class BadRequest(Exception):
@@ -143,6 +155,20 @@ def create_app(store: PriceStore, token: str, funds: FundStore | None = None) ->
             return funds.save(name, parsed, req.filename, overwrite=req.overwrite)
         except FundExists as e:
             return JSONResponse({"exists": True, "error": f"{e}。置き換えますか？", "name": name}, status_code=409)
+
+    @app.post("/actual/analyze")
+    def actual_analyze(req: ActualIn):
+        # 取引履歴は保存もログ出力もしない（この関数の中だけで使う）
+        files = []
+        for f in req.files:
+            try:
+                files.append((f.filename, base64.b64decode(f.content_b64)))
+            except Exception:
+                raise BadRequest("ファイルを読み込めませんでした") from None
+        hist = parse_rakuten(files)
+        out = analyze(store, hist.trades, req.benchmark, date.today())
+        out["notes"] = hist.notes + out["notes"]
+        return out
 
     @app.get("/funds")
     def fund_list():
