@@ -3,6 +3,7 @@ body { margin: 0; font-family: "Yu Gothic UI", "Meiryo", system-ui, sans-serif; 
 .app { display: flex; flex-direction: column; min-height: 100vh; }
 .header { display: flex; align-items: baseline; gap: 16px; padding: 12px 20px; background: #fff; border-bottom: 1px solid #e5e7eb; }
 .header h1 { font-size: 18px; margin: 0; color: #1e3a8a; }
+.header h1 .logo-en { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; color: #64748b; margin-left: 6px; }
 .muted { color: #6b7280; font-size: 12px; }
 .layout { flex: 1; display: grid; grid-template-columns: 340px 1fr; gap: 16px; padding: 16px 20px; }
 .panel { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; align-self: start; position: sticky; top: 12px; max-height: calc(100vh - 140px); overflow: auto; }

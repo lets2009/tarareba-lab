@@ -4,7 +4,7 @@ import { mkdtempSync, existsSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const EXE = join(__dirname, '..', 'dist', 'win-unpacked', 'もしもバックテスト.exe')
+const EXE = join(__dirname, '..', 'dist', 'win-unpacked', 'タラレバラボ.exe')
 
 function engineRunning(): boolean {
   const out = execFileSync('tasklist', ['/FI', 'IMAGENAME eq moshimo-engine.exe', '/NH'], { encoding: 'utf8' })

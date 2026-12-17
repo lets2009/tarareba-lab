@@ -12,7 +12,7 @@ export function setupAutoUpdate(getWin: () => BrowserWindow | null): void {
       buttons: ['再起動して更新', 'あとで'],
       defaultId: 0,
       cancelId: 1,
-      title: 'もしもバックテスト',
+      title: 'タラレバラボ',
       message: `新しいバージョン（${info.version}）があります。再起動して更新しますか？`
     }
     const r = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts)

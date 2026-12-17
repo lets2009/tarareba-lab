@@ -33,7 +33,7 @@ function createWindow(): void {
     height: 900,
     minWidth: 1000,
     minHeight: 700,
-    title: 'もしもバックテスト',
+    title: 'タラレバラボ',
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -87,7 +87,7 @@ if (!app.requestSingleInstanceLock()) {
     engineReady = engine.start().then(() => log('エンジン準備完了'), (err) => {
       log(`エンジンの起動に失敗: ${err?.message ?? err}`)
       win?.webContents.send('engine:event', 'failed')
-      dialog.showErrorBox('もしもバックテスト', String(err?.message ?? err))
+      dialog.showErrorBox('タラレバラボ', String(err?.message ?? err))
     })
 
     ipcMain.handle('engine:info', async () => {

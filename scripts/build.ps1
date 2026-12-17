@@ -1,4 +1,4 @@
-# もしもバックテスト ビルド: エンジン exe → app/resources/engine → NSIS インストーラー
+# タラレバラボ ビルド: エンジン exe → app/resources/engine → NSIS インストーラー
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 

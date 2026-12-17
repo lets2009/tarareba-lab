@@ -20,8 +20,8 @@ export default function App() {
   return (
     <div className="app">
       <header className="header">
-        <h1>もしもバックテスト</h1>
-        <span className="muted">株・指数・FX の売買ルールを過去の価格で検証</span>
+        <h1>タラレバラボ <small className="logo-en">TaraReba Lab</small></h1>
+        <span className="muted">株・指数・FX・投資信託の「もしも」を過去の価格で検証</span>
       </header>
       {engineMsg && <div className="banner" role="status">{engineMsg}</div>}
       {loadError && <p className="error" role="alert">{loadError}</p>}

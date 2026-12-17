@@ -3,7 +3,7 @@ export default function Disclaimer({ text }: { text: string }) {
     <footer className="footer">
       <p>{text}</p>
       <p>
-        もしもバックテスト（MIT ライセンスのフリーソフト）・提供:{' '}
+        タラレバラボ（MIT ライセンスのフリーソフト）・提供:{' '}
         <a href="#" onClick={(e) => { e.preventDefault(); window.moshimo.openExternal('https://mileage-techno.com/ai-shain/') }}>
           マイレージテクノ「AI社員」
         </a>
