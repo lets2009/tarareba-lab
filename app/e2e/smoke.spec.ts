@@ -1,6 +1,6 @@
 import { test, expect, _electron as electron, type ElectronApplication } from '@playwright/test'
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdtempSync, existsSync } from 'node:fs'
+import { mkdtempSync, existsSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -49,6 +49,37 @@ test('second launch exits and keeps the first window', async () => {
   expect(code).toBe(0)
   await expect(w.locator('#strategy')).toBeVisible()
   await app.close()
+})
+
+test('second launch brings a hidden or minimized first window back', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'moshimo-e2e-'))
+  const app = await launch(dir)
+  const w = await app.firstWindow()
+  await expect(w.locator('#strategy')).toBeVisible({ timeout: 60_000 })
+  for (const hide of ['hide', 'minimize'] as const) {
+    await app.evaluate(({ BrowserWindow }, h) => { const b = BrowserWindow.getAllWindows()[0]; h === 'hide' ? b.hide() : b.minimize() }, hide)
+    const second = spawn(EXE, [], { env: { ...process.env, MOSHIMO_FAKE_DATA: '1', MOSHIMO_USER_DATA: dir } })
+    await new Promise((resolve) => second.on('exit', resolve))
+    await expect
+      .poll(() => app.evaluate(({ BrowserWindow }) => { const b = BrowserWindow.getAllWindows()[0]; return b.isVisible() && !b.isMinimized() }), { timeout: 5_000 })
+      .toBe(true)
+  }
+  await app.close()
+})
+
+test('startup steps and second launch are written to the log file', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'moshimo-e2e-'))
+  const app = await launch(dir)
+  const w = await app.firstWindow()
+  await expect(w.locator('#strategy')).toBeVisible({ timeout: 60_000 })
+  const second = spawn(EXE, [], { env: { ...process.env, MOSHIMO_FAKE_DATA: '1', MOSHIMO_USER_DATA: dir } })
+  await new Promise((resolve) => second.on('exit', resolve))
+  await app.close()
+  const log = readFileSync(join(dir, 'logs', 'main.log'), 'utf8')
+  expect(log).toContain('起動')
+  expect(log).toContain('エンジン準備完了')
+  expect(log).toContain('すでに起動中')
+  expect(log).toContain('終了')
 })
 
 test('window cannot navigate away from the app', async () => {
