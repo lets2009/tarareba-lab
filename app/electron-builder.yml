@@ -1,0 +1,27 @@
+appId: jp.mileage-techno.moshimo-backtest
+productName: もしもバックテスト
+copyright: Copyright (c) 2026 lets2009
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+  - package.json
+extraResources:
+  - from: resources/engine
+    to: engine
+win:
+  target: nsis
+  artifactName: moshimo-backtest-Setup-${version}.${ext}
+  verifyUpdateCodeSignature: false
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: もしもバックテスト
+  deleteAppDataOnUninstall: false
+publish:
+  provider: github
+  owner: lets2009
+  repo: moshimo-backtest
