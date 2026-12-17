@@ -2,8 +2,11 @@ import { app, BrowserWindow, ipcMain, dialog, shell } from 'electron'
 import { join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
 import { EngineProcess } from './engine'
+import { setupAutoUpdate } from './updater'
 
 const isDev = !app.isPackaged
+// 通しテスト用: 設定・キャッシュの保存先を差し替える
+if (process.env.MOSHIMO_USER_DATA) app.setPath('userData', process.env.MOSHIMO_USER_DATA)
 let win: BrowserWindow | null = null
 let engine: EngineProcess | null = null
 let engineReady: Promise<unknown> | null = null
@@ -74,6 +77,7 @@ if (!app.requestSingleInstanceLock()) {
     })
 
     createWindow()
+    if (!isDev && process.env.MOSHIMO_FAKE_DATA !== '1') setupAutoUpdate(() => win)
   })
 
   let quitting = false

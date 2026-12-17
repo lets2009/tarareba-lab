@@ -28,7 +28,12 @@ def main(argv: list[str] | None = None) -> None:
     from .api import create_app
     from .data import PriceStore
 
-    store = PriceStore(Path(args.data_dir) / "prices.db")
+    if os.environ.get("MOSHIMO_FAKE_DATA") == "1":
+        from .fake import fake_downloader
+
+        store = PriceStore(Path(args.data_dir) / "prices-fake.db", fake_downloader)
+    else:
+        store = PriceStore(Path(args.data_dir) / "prices.db")
     app = create_app(store, args.token)
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

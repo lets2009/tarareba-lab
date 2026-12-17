@@ -1,0 +1,52 @@
+import { test, expect, _electron as electron, type ElectronApplication } from '@playwright/test'
+import { execFileSync, spawn } from 'node:child_process'
+import { mkdtempSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const EXE = join(__dirname, '..', 'dist', 'win-unpacked', 'もしもバックテスト.exe')
+
+function engineRunning(): boolean {
+  const out = execFileSync('tasklist', ['/FI', 'IMAGENAME eq moshimo-engine.exe', '/NH'], { encoding: 'utf8' })
+  return out.toLowerCase().includes('moshimo-engine.exe')
+}
+
+async function launch(userData: string): Promise<ElectronApplication> {
+  return electron.launch({ executablePath: EXE, env: { ...process.env, MOSHIMO_FAKE_DATA: '1', MOSHIMO_USER_DATA: userData } })
+}
+
+test.beforeAll(() => {
+  expect(existsSync(EXE), `パッケージ版が見つかりません: ${EXE}`).toBe(true)
+})
+
+test('launch → run ma_cross on fake data → result cards visible', async () => {
+  const app = await launch(mkdtempSync(join(tmpdir(), 'moshimo-e2e-')))
+  const w = await app.firstWindow()
+  await w.getByRole('button', { name: '同意して始める' }).click()
+  await w.locator('#code0').fill('7203')
+  await w.getByRole('button', { name: '検証する' }).click()
+  await expect(w.getByTestId('metric-final_equity')).toContainText('円', { timeout: 60_000 })
+  await expect(w.getByRole('contentinfo')).toContainText('投資助言ではありません')
+  await app.close()
+})
+
+test('engine process gone after app close', async () => {
+  const app = await launch(mkdtempSync(join(tmpdir(), 'moshimo-e2e-')))
+  const w = await app.firstWindow()
+  await expect(w.locator('#strategy')).toBeVisible({ timeout: 60_000 })
+  expect(engineRunning()).toBe(true)
+  await app.close()
+  await expect.poll(engineRunning, { timeout: 15_000 }).toBe(false)
+})
+
+test('second launch exits and keeps the first window', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'moshimo-e2e-'))
+  const app = await launch(dir)
+  const w = await app.firstWindow()
+  await expect(w.locator('#strategy')).toBeVisible({ timeout: 60_000 })
+  const second = spawn(EXE, [], { env: { ...process.env, MOSHIMO_FAKE_DATA: '1', MOSHIMO_USER_DATA: dir } })
+  const code = await new Promise<number | null>((resolve) => second.on('exit', resolve))
+  expect(code).toBe(0)
+  await expect(w.locator('#strategy')).toBeVisible()
+  await app.close()
+})
