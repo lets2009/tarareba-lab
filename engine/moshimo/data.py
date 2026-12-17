@@ -53,6 +53,19 @@ def yahoo_downloader(symbol: str, start: date, end: date, adjusted: bool) -> pd.
     return df
 
 
+def yahoo_splits(symbol: str) -> pd.Series:
+    """株式分割の履歴（index=日付、値=比率。2分割なら 2.0）。"""
+    import yfinance as yf
+
+    s = yf.Ticker(symbol).splits
+    if s is None or len(s) == 0:
+        if not _yahoo_reachable():
+            raise ConnectionError("Yahoo Finance に接続できません")
+        return pd.Series(dtype=float)
+    idx = s.index.tz_localize(None) if getattr(s.index, "tz", None) is not None else s.index
+    return pd.Series(s.values.astype(float), index=pd.DatetimeIndex(idx).normalize())
+
+
 REFRESH_SECONDS = 6 * 3600  # 直近の日足を取り直す間隔
 
 
@@ -64,10 +77,17 @@ class PriceStore:
     空の応答は記録しない。取得済みの終端は実際に返ってきた最終日。
     """
 
-    def __init__(self, db_path: Path, downloader: Downloader = yahoo_downloader, now: Callable[[], float] = time.time):
+    def __init__(
+        self,
+        db_path: Path,
+        downloader: Downloader = yahoo_downloader,
+        now: Callable[[], float] = time.time,
+        split_downloader: Callable[[str], pd.Series] = yahoo_splits,
+    ):
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.downloader = downloader
+        self.split_downloader = split_downloader
         self.now = now
         with self._conn() as c:
             c.execute(
@@ -78,6 +98,8 @@ class PriceStore:
                 "CREATE TABLE IF NOT EXISTS ranges2(symbol TEXT, adjusted INTEGER, start TEXT, req_end TEXT, data_end TEXT, fetched_at REAL,"
                 " PRIMARY KEY(symbol, adjusted))"
             )
+            c.execute("CREATE TABLE IF NOT EXISTS splits(symbol TEXT, date TEXT, ratio REAL, PRIMARY KEY(symbol, date))")
+            c.execute("CREATE TABLE IF NOT EXISTS splits_fetched(symbol TEXT PRIMARY KEY, fetched_at REAL)")
 
     def _conn(self) -> sqlite3.Connection:
         return sqlite3.connect(self.db_path)
@@ -109,6 +131,27 @@ class PriceStore:
         df = pd.DataFrame(rows, columns=["date", *COLS])
         df.index = pd.DatetimeIndex(pd.to_datetime(df.pop("date")))
         return df.astype(float)
+
+    def splits(self, asset: Asset) -> tuple[pd.Series, bool]:
+        """分割の履歴と「取得に失敗して何も分からない」かどうか。6時間キャッシュ。"""
+        sym = asset.yahoo
+        with self._conn() as c:
+            row = c.execute("SELECT fetched_at FROM splits_fetched WHERE symbol=?", (sym,)).fetchone()
+        failed = False
+        if row is None or self.now() - float(row[0]) > REFRESH_SECONDS:
+            try:
+                ser = self.split_downloader(sym)
+            except Exception:
+                failed = row is None
+            else:
+                with self._conn() as c:
+                    c.execute("DELETE FROM splits WHERE symbol=?", (sym,))
+                    c.executemany("INSERT OR REPLACE INTO splits VALUES (?,?,?)", [(sym, d.date().isoformat(), float(v)) for d, v in ser.items() if v and v > 0])
+                    c.execute("INSERT OR REPLACE INTO splits_fetched VALUES (?,?)", (sym, self.now()))
+        with self._conn() as c:
+            rows = c.execute("SELECT date, ratio FROM splits WHERE symbol=? ORDER BY date", (sym,)).fetchall()
+        ser = pd.Series([r[1] for r in rows], index=pd.DatetimeIndex([r[0] for r in rows]), dtype=float)
+        return ser, failed
 
     def get(self, asset: Asset, start: date, end: date, adjusted: bool) -> pd.DataFrame:
         sym, adj = asset.yahoo, int(adjusted)

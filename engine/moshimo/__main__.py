@@ -29,9 +29,9 @@ def main(argv: list[str] | None = None) -> None:
     from .data import PriceStore
 
     if os.environ.get("MOSHIMO_FAKE_DATA") == "1":
-        from .fake import fake_downloader
+        from .fake import fake_downloader, fake_splits
 
-        store = PriceStore(Path(args.data_dir) / "prices-fake.db", fake_downloader)
+        store = PriceStore(Path(args.data_dir) / "prices-fake.db", fake_downloader, split_downloader=fake_splits)
     else:
         store = PriceStore(Path(args.data_dir) / "prices.db")
     app = create_app(store, args.token)
