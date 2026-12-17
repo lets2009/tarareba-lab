@@ -125,3 +125,55 @@ def to_jpy(df: pd.DataFrame, usdjpy: pd.Series) -> pd.DataFrame:
     for col in COLS:
         out[col] = df[col] * rate.values
     return out
+
+
+_TOL = 0.015  # 整数分の1（または整数倍）からのずれの許容
+_REVERT_WINDOW = 5  # この営業日数以内に元へ戻る急変は異常値として除く
+
+
+def _split_factor(ratio: float) -> float | None:
+    """前日比が 1/n または n（n=2..100 の整数）に近ければ ratio を返す。"""
+    if ratio <= 0:
+        return None
+    inv = 1 / ratio if ratio < 1 else ratio
+    n = round(inv)
+    if n >= 2 and abs(inv / n - 1) <= _TOL:
+        return ratio
+    return None
+
+
+def fix_price_anomalies(df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
+    """分割未反映の段差を補正し、数日で戻る桁違いの異常値を除く。
+
+    Yahoo のデータは一部の ETF 等で分割が反映されていないことがあるため。
+    """
+    out = df.copy()
+    notes: list[str] = []
+    i = 1
+    while i < len(out):
+        c = out["close"].to_numpy()
+        ratio = c[i] / c[i - 1] if c[i - 1] > 0 else 1.0
+        if 0.5 <= ratio <= 2.0:
+            i += 1
+            continue
+        # 桁違いに飛んで数日で元の水準へ戻るものは異常値
+        back = None
+        for j in range(i + 1, min(i + 1 + _REVERT_WINDOW, len(out))):
+            if abs(c[j] / c[i - 1] - 1) <= 0.1:
+                back = j
+                break
+        if back is not None:
+            d0, d1 = out.index[i].date(), out.index[back - 1].date()
+            out = out.drop(out.index[i:back])
+            notes.append(f"価格データの異常値を除外しました（{d0.isoformat()}〜{d1.isoformat()}）。")
+            continue
+        f = _split_factor(ratio)
+        if f is None:
+            i += 1
+            continue
+        n = round(1 / f) if f < 1 else round(f)
+        out.iloc[:i, out.columns.get_indexer(COLS)] *= f
+        label = f"1:{n}" if f < 1 else f"{n}:1"
+        notes.append(f"株式分割（{label}）が反映されていない価格を補正しました（{out.index[i].date().isoformat()}）。")
+        i += 1
+    return out, notes

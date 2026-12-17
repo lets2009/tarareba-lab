@@ -87,3 +87,33 @@ def test_to_jpy_leading_gap_bfill():
     px = make_px([10.0, 10.0], start="2024-01-01")
     fx = pd.Series({px.index[1]: 150.0})
     assert list(to_jpy(px, fx)["open"]) == [1500.0, 1500.0]
+
+
+from moshimo.data import fix_price_anomalies  # noqa: E402
+
+
+def test_fix_unadjusted_split_rescales_history():
+    closes = [1000.0, 1010.0, 1005.0, 100.4, 101.0, 102.0]
+    df, notes = fix_price_anomalies(make_px(closes))
+    assert df["close"].iloc[0] == pytest.approx(1000.0 * 100.4 / 1005.0)
+    assert df["close"].iloc[3:].tolist() == [100.4, 101.0, 102.0]
+    assert len(notes) == 1 and "分割" in notes[0]
+
+
+def test_fix_spike_glitch_dropped():
+    closes = [400.0, 402.0, 39.5, 39.8, 405.0, 406.0]
+    df, notes = fix_price_anomalies(make_px(closes))
+    assert df["close"].tolist() == [400.0, 402.0, 405.0, 406.0]
+    assert len(notes) == 1 and "異常" in notes[0]
+
+
+def test_real_crash_not_touched():
+    closes = [100.0, 101.0, 48.6, 50.0]  # -52%（1/2 から 3.7% 離れている）
+    df, notes = fix_price_anomalies(make_px(closes))
+    assert df["close"].tolist() == closes and notes == []
+
+
+def test_normal_series_untouched():
+    df, notes = fix_price_anomalies(FULL)
+    pd.testing.assert_frame_equal(df, FULL)
+    assert notes == []

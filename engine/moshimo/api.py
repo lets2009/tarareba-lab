@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from . import __version__
-from .data import DataUnavailable, PriceStore, to_jpy
+from .data import DataUnavailable, PriceStore, fix_price_anomalies, to_jpy
 from .metrics import compute_metrics, drawdown
 from .plans import simulate_dca, simulate_rebalance
 from .sim import SimConfig, SimResult, simulate
@@ -59,11 +59,11 @@ def _series(s: pd.Series) -> list:
     return [[d.date().isoformat(), None if pd.isna(v) else round(float(v), 6)] for d, v in s.items()]
 
 
-def _trade(t, names: dict[str, str]) -> dict:
+def _trade(t, names: dict[str, str], default_name: str) -> dict:
     d = dataclasses.asdict(t)
     for k in ("entry_date", "exit_date"):
         d[k] = d[k].isoformat() if d[k] else None
-    d["name"] = names.get(d["symbol"], d["symbol"])
+    d["name"] = names.get(d["symbol"], d["symbol"]) if d["symbol"] else default_name
     return d
 
 
@@ -121,6 +121,8 @@ def _load(store: PriceStore, asset: Asset, req: BacktestIn, notes: list[str], fl
             raise DataUnavailable(f"{e}（{asset.code}）", e.kind) from None
         raise
     flags["stale"] |= bool(px.attrs.get("stale"))
+    px, fixes = fix_price_anomalies(px)
+    notes.extend(f"{asset.name}: {n}" for n in fixes)
     if asset.currency == "USD" and req.currency == "JPY":
         fx = store.get(resolve("fx", "USDJPY"), req.start, req.end, False)
         flags["stale"] |= bool(fx.attrs.get("stale"))
@@ -210,7 +212,7 @@ def run_backtest(store: PriceStore, req: BacktestIn) -> dict:
             "benchmark": _series(bench.equity),
             "drawdown": _series(drawdown(res.equity)),
             "price": _series(px0["close"]),
-            "trades": [_trade(t, names) for t in res.trades],
+            "trades": [_trade(t, names, a0.name) for t in res.trades],
             "skipped_for_cash": res.skipped_for_cash,
             "liquidated_on": res.liquidated_on.isoformat() if res.liquidated_on else None,
             "stale": flags["stale"],

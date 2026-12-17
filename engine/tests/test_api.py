@@ -159,3 +159,17 @@ def test_use_lot_false_still_respects_index_min_unit(client):
     assert unit_for(r("jp_stock", "7203"), False) == 1
     assert unit_for(r("jp_stock", "7203"), True) == 100
     assert unit_for(r("index", "SPX"), False) == 0.001
+
+
+def test_single_asset_trades_have_name(client):
+    j = client.post("/backtest", headers=H, json=body()).json()
+    assert j["trades"][0]["name"] == "7203"
+
+
+def test_unadjusted_split_is_fixed_and_noted(tmp_path):
+    closes = [1000.0 + i for i in range(30)] + [103.0 + i * 0.1 for i in range(30)]
+    table = {"1306.T": make_px(closes, start="2020-01-01")}
+    c = TestClient(create_app(PriceStore(tmp_path / "p.db", FakeDownloader(table)), TOKEN))
+    j = c.post("/backtest", headers=H, json=body(assets=[{"kind": "index", "code": "TOPIX"}], strategy="buy_and_hold", params={})).json()
+    assert any("分割" in n and "TOPIX" in n for n in j["notes"])
+    assert j["price"][0][1] == pytest.approx(1000.0 * 103.0 / 1029.0, rel=1e-6)
