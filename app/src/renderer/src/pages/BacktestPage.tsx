@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import AssetPicker, { defaultCode } from '../components/AssetPicker'
 import StrategyForm from '../components/StrategyForm'
 import ResultView from '../components/ResultView'
-import type { AssetInput, Meta, Result } from '../lib/types'
+import type { AssetInput, FundInfo, Meta, Result } from '../lib/types'
 
 const today = () => new Date().toISOString().slice(0, 10)
 const defaults = (meta: Meta, key: string) =>
@@ -26,6 +26,30 @@ export default function BacktestPage({ meta }: { meta: Meta }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<Result | null>(null)
+  const [funds, setFunds] = useState<FundInfo[]>([])
+
+  useEffect(() => {
+    window.moshimo.api('/funds').then((j) => setFunds(j.funds ?? []), () => {})
+  }, [])
+
+  const fundImported = async (f: FundInfo, index: number) => {
+    const j = await window.moshimo.api('/funds').catch(() => ({ funds: [f] }))
+    setFunds(j.funds ?? [f])
+    setAssets((prev) => prev.map((a, i) => (i === index ? { ...a, kind: 'fund', code: f.id } : a)))
+  }
+
+  const fundDelete = async (id: string) => {
+    try {
+      await window.moshimo.api(`/funds/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    } catch (e: any) {
+      setError(String(e?.message ?? e))
+      return
+    }
+    const j = await window.moshimo.api('/funds').catch(() => ({ funds: funds.filter((f) => f.id !== id) }))
+    const rest: FundInfo[] = j.funds ?? []
+    setFunds(rest)
+    setAssets((prev) => prev.map((a) => (a.kind === 'fund' && a.code === id ? { ...a, code: rest[0]?.id ?? '' } : a)))
+  }
 
   const multi = strategy === 'rebalance'
   const isFx = !multi && assets[0].kind === 'fx'
@@ -35,6 +59,8 @@ export default function BacktestPage({ meta }: { meta: Meta }) {
   const allUsd = assets.every((a) => a.kind === 'us_stock' || (a.kind === 'index' && ['SPX', 'DJI', 'NDX'].includes(a.code)))
   const effCurrency = !multi && allUsd && currency === 'LOCAL' ? 'LOCAL' : 'JPY'
   const unit = effCurrency === 'LOCAL' ? 'ドル' : '円'
+  const hasFund = assets.some((a) => a.kind === 'fund')
+  const adjustLabel = hasFund && assets.every((a) => a.kind === 'fund') ? '分配金を再投資したものとして計算する' : hasFund ? '配当・分配金を再投資したものとして計算する' : '配当・分割を調整した価格を使う'
 
   const changeStrategy = (key: string) => {
     setStrategy(key)
@@ -82,7 +108,7 @@ export default function BacktestPage({ meta }: { meta: Meta }) {
     <div className="layout">
       <aside className="panel">
         <StrategyForm strategies={strategies} value={strategy} params={params} onStrategy={changeStrategy} onParams={setParams} />
-        <AssetPicker assets={assets} meta={meta} multi={multi} onChange={setAssets} />
+        <AssetPicker assets={assets} meta={meta} funds={funds} multi={multi} onChange={setAssets} onFundImported={fundImported} onFundDelete={fundDelete} />
         <fieldset>
           <legend>期間</legend>
           <div className="row">
@@ -126,7 +152,7 @@ export default function BacktestPage({ meta }: { meta: Meta }) {
           {hasStock && (
             <label className="check"><input type="checkbox" checked={useLot} onChange={(e) => setUseLot(e.target.checked)} /> 単元株（日本株は100株単位）で売買する</label>
           )}
-          <label className="check"><input type="checkbox" checked={adjusted} onChange={(e) => setAdjusted(e.target.checked)} /> 配当・分割を調整した価格を使う</label>
+          <label className="check"><input type="checkbox" checked={adjusted} onChange={(e) => setAdjusted(e.target.checked)} /> {adjustLabel}</label>
           {hasUsd && !multi && (
             <label className="field"><span>表示通貨</span>
               <select aria-label="表示通貨" value={currency} onChange={(e) => setCurrency(e.target.value as any)}>

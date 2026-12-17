@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
-AssetKind = Literal["jp_stock", "us_stock", "index", "fx"]
+AssetKind = Literal["jp_stock", "us_stock", "index", "fx", "fund"]
 Currency = Literal["JPY", "USD"]
 
 
@@ -53,4 +53,9 @@ def resolve(kind: str, code: str) -> Asset:
         if c not in FX_PAIRS:
             raise ValueError("通貨ペアは一覧から選んでください")
         return Asset("fx", c, f"{c}=X", f"{c[:3]}/{c[3:]}", "JPY", 1, 0.01)
+    if kind == "fund":
+        if not re.match(r"^F\d+$", c):
+            raise ValueError("投資信託は取り込み済みの一覧から選んでください")
+        # 基準価額は1万口あたり。1口単位で売買する
+        return Asset("fund", c, f"FUND:{c}", c, "JPY", 0.0001)
     raise ValueError("資産の種類が正しくありません")

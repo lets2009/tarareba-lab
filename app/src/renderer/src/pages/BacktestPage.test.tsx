@@ -4,10 +4,21 @@ import { vi } from 'vitest'
 import App from '../App'
 import { META, RESULT } from '../lib/fixtures'
 
+let FUNDS: any[] = []
+let importHandler: (body: any) => any = (b) => ({ id: 'F1', name: b.name, start: '2018-10-31', end: '2026-12-16', rows: 1980, distributions: 0 })
+
 function mockApi(backtest: (body: any) => any = () => RESULT) {
   const calls: any[] = []
   const api = vi.fn(async (path: string, init?: RequestInit) => {
     if (path === '/meta') return META
+    if (path === '/funds') return { funds: FUNDS }
+    if (path === '/funds/import') {
+      const b = JSON.parse(String(init?.body))
+      calls.push({ import: b })
+      const r = importHandler(b)
+      if (!r.need_mapping) FUNDS = [...FUNDS, r]
+      return r
+    }
     if (path === '/backtest') {
       const body = JSON.parse(String(init?.body))
       calls.push(body)
@@ -21,6 +32,8 @@ function mockApi(backtest: (body: any) => any = () => RESULT) {
 
 beforeEach(() => {
   localStorage.setItem('moshimo.firstRunAccepted', '1')
+  FUNDS = []
+  importHandler = (b) => ({ id: 'F1', name: b.name, start: '2018-10-31', end: '2026-12-16', rows: 1980, distributions: 0 })
 })
 
 async function ready() {
@@ -152,4 +165,102 @@ it('currency selector hidden for rebalance', async () => {
   await userEvent.selectOptions(screen.getByLabelText('戦略'), 'rebalance')
   await userEvent.click(screen.getByText('詳細設定'))
   expect(screen.queryByLabelText('表示通貨')).toBeNull()
+})
+
+
+it('fund kind shows import button and how-to', async () => {
+  mockApi()
+  await ready()
+  await userEvent.click(screen.getByRole('radio', { name: '投資信託' }))
+  expect(screen.getByLabelText('CSVファイル')).toBeInTheDocument()
+  expect(screen.getByText(/投信総合検索ライブラリー/)).toBeInTheDocument()
+})
+
+it('imports a fund csv and runs backtest with it', async () => {
+  const calls = mockApi()
+  await ready()
+  await userEvent.click(screen.getByRole('radio', { name: '投資信託' }))
+  const file = new File(['年月日,基準価額(円)\n2024年01月04日,10000\n'], 'eMAXIS全世界.csv', { type: 'text/csv' })
+  await userEvent.upload(screen.getByLabelText('CSVファイル'), file)
+  expect(screen.getByLabelText('ファンド名')).toHaveValue('eMAXIS全世界')
+  await userEvent.click(screen.getByRole('button', { name: '取り込む' }))
+  await waitFor(() => expect(screen.getByLabelText('銘柄コード')).toHaveValue('F1'))
+  const imp = calls.find((c) => c.import).import
+  expect(imp.filename).toBe('eMAXIS全世界.csv')
+  expect(atob(imp.content_b64).length).toBeGreaterThan(10)
+  await userEvent.click(screen.getByRole('button', { name: '検証する' }))
+  await waitFor(() => expect(calls.some((c) => c.assets)).toBe(true))
+  expect(calls.find((c) => c.assets).assets[0]).toEqual({ kind: 'fund', code: 'F1', weight: 1 })
+})
+
+it('asks for column mapping on 422 and retries', async () => {
+  const calls = mockApi()
+  let first = true
+  importHandler = (b) => {
+    if (first) {
+      first = false
+      // preload は 422 の need_mapping を例外にせず本文を返す（contextBridge は Error の独自プロパティを渡せないため）
+      return { need_mapping: true, error: '列を判定できませんでした', columns: ['a', 'b'], preview: [['2024/01/04', '1']] }
+    }
+    return { id: 'F1', name: b.name, start: '2024-01-04', end: '2024-01-05', rows: 2, distributions: 0 }
+  }
+  await ready()
+  await userEvent.click(screen.getByRole('radio', { name: '投資信託' }))
+  await userEvent.upload(screen.getByLabelText('CSVファイル'), new File(['a,b\n2024/01/04,1\n'], 'x.csv'))
+  await userEvent.click(screen.getByRole('button', { name: '取り込む' }))
+  await userEvent.selectOptions(await screen.findByLabelText('日付の列'), 'a')
+  await userEvent.selectOptions(screen.getByLabelText('基準価額の列'), 'b')
+  await userEvent.click(screen.getByRole('button', { name: 'この列で取り込む' }))
+  await waitFor(() => expect(screen.getByLabelText('銘柄コード')).toHaveValue('F1'))
+  expect(calls.filter((c) => c.import).at(-1).import.mapping).toEqual({ date: 'a', price: 'b', distribution: null })
+})
+
+it('adjusted label mentions distributions for funds', async () => {
+  FUNDS = [{ id: 'F1', name: 'X', start: '', end: '', rows: 1, distributions: 0 }]
+  mockApi()
+  await ready()
+  await userEvent.click(screen.getByRole('radio', { name: '投資信託' }))
+  await userEvent.click(screen.getByText('詳細設定'))
+  expect(screen.getByText(/分配金を再投資したものとして計算する/)).toBeInTheDocument()
+})
+
+it('same-name import asks before replacing', async () => {
+  const calls = mockApi()
+  importHandler = (b) =>
+    b.overwrite
+      ? { id: 'F1', name: b.name, start: '2024-01-04', end: '2024-01-05', rows: 2, distributions: 0 }
+      : { exists: true, error: '「x」は取り込み済みです。置き換えますか？', name: b.name }
+  await ready()
+  await userEvent.click(screen.getByRole('radio', { name: '投資信託' }))
+  await userEvent.upload(screen.getByLabelText('CSVファイル'), new File(['a'], 'x.csv'))
+  await userEvent.click(screen.getByRole('button', { name: '取り込む' }))
+  expect(await screen.findByText(/取り込み済みです/)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: '置き換える' }))
+  await waitFor(() => expect(screen.getByLabelText('銘柄コード')).toHaveValue('F1'))
+  expect(calls.filter((c) => c.import).at(-1).import.overwrite).toBe(true)
+})
+
+it('deletes an imported fund after confirming', async () => {
+  FUNDS = [{ id: 'F1', name: 'X', start: '2024-01-04', end: '2024-01-05', rows: 2, distributions: 0 }]
+  mockApi()
+  await ready()
+  await userEvent.click(screen.getByRole('radio', { name: '投資信託' }))
+  await userEvent.click(screen.getByRole('button', { name: 'このファンドを削除' }))
+  const api = (window as any).moshimo.api
+  expect(api.mock.calls.some((c: any[]) => c[1]?.method === 'DELETE')).toBe(false)
+  FUNDS = []
+  await userEvent.click(screen.getByRole('button', { name: '削除する' }))
+  await waitFor(() => expect(api.mock.calls.some((c: any[]) => c[0] === '/funds/F1' && c[1]?.method === 'DELETE')).toBe(true))
+  expect(await screen.findByText('まだ取り込んだファンドがありません。')).toBeInTheDocument()
+})
+
+it('shows fund trade quantity in 口 with price unit note', async () => {
+  FUNDS = [{ id: 'F1', name: 'X', start: '2024-01-04', end: '2024-01-05', rows: 2, distributions: 0 }]
+  const fundResult = { ...RESULT, trades: [{ ...RESULT.trades[0], qty: 29412, qty_unit: '口', price_unit: '1万口あたり' }] }
+  mockApi(() => fundResult)
+  await ready()
+  await userEvent.click(screen.getByRole('radio', { name: '投資信託' }))
+  await userEvent.click(screen.getByRole('button', { name: '検証する' }))
+  expect(await screen.findByText('29,412 口')).toBeInTheDocument()
+  expect(screen.getByText(/1万口あたり/)).toBeInTheDocument()
 })

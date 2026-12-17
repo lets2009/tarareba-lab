@@ -1,5 +1,5 @@
-appId: jp.mileage-techno.moshimo-backtest
-productName: もしもバックテスト
+appId: jp.mileage-techno.tarareba-lab
+productName: タラレバラボ
 copyright: Copyright (c) 2026 lets2009
 directories:
   output: dist
@@ -12,14 +12,14 @@ extraResources:
     to: engine
 win:
   target: nsis
-  artifactName: moshimo-backtest-Setup-${version}.${ext}
+  artifactName: tarareba-lab-Setup-${version}.${ext}
   verifyUpdateCodeSignature: false
 nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
-  shortcutName: もしもバックテスト
+  shortcutName: タラレバラボ
   deleteAppDataOnUninstall: false
 publish:
   provider: github

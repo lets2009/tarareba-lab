@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import dataclasses
 import hmac
 from datetime import date
@@ -14,6 +15,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from . import __version__
+from .actual import analyze
+from .rakuten import parse_rakuten
+from .funds import FundExists, FundStore, NeedMapping, parse_fund_csv
 from .data import DataUnavailable, PriceStore, fix_price_anomalies, to_jpy
 from .metrics import compute_metrics, drawdown
 from .plans import simulate_dca, simulate_rebalance
@@ -51,6 +55,24 @@ class BacktestIn(BaseModel):
     currency: Literal["JPY", "LOCAL"] = "JPY"
 
 
+class FundImportIn(BaseModel):
+    filename: str = ""
+    content_b64: str
+    name: str | None = None
+    mapping: dict | None = None
+    overwrite: bool = False
+
+
+class UploadFile(BaseModel):
+    filename: str = ""
+    content_b64: str
+
+
+class ActualIn(BaseModel):
+    files: list[UploadFile] = Field(min_length=1, max_length=10)
+    benchmark: Literal["N225", "TOPIX", "SPX", "ACWI"] = "N225"
+
+
 class BadRequest(Exception):
     pass
 
@@ -59,16 +81,24 @@ def _series(s: pd.Series) -> list:
     return [[d.date().isoformat(), None if pd.isna(v) else round(float(v), 6)] for d, v in s.items()]
 
 
-def _trade(t, names: dict[str, str], default_name: str) -> dict:
+FUND_UNIT = 10000  # 基準価額は1万口あたり。内部の数量は1万口単位
+
+
+def _trade(t, names: dict[str, str], default_name: str, kinds: dict[str, str], default_kind: str) -> dict:
     d = dataclasses.asdict(t)
     for k in ("entry_date", "exit_date"):
         d[k] = d[k].isoformat() if d[k] else None
     d["name"] = names.get(d["symbol"], d["symbol"]) if d["symbol"] else default_name
+    if kinds.get(d["symbol"], default_kind) == "fund":
+        d["qty"] = round(d["qty"] * FUND_UNIT)
+        d["qty_unit"] = "口"
+        d["price_unit"] = "1万口あたり"
     return d
 
 
-def create_app(store: PriceStore, token: str) -> FastAPI:
+def create_app(store: PriceStore, token: str, funds: FundStore | None = None) -> FastAPI:
     app = FastAPI(title="moshimo-engine", version=__version__)
+    funds = funds or FundStore(store.db_path.parent / "funds.db")
     expected = f"Bearer {token}".encode()
 
     @app.middleware("http")
@@ -79,7 +109,7 @@ def create_app(store: PriceStore, token: str) -> FastAPI:
         return await call_next(request)
 
     # CORS は認証より外側（プリフライトはトークンなしで通す）
-    app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["authorization", "content-type"])
+    app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST", "DELETE"], allow_headers=["authorization", "content-type"])
 
     @app.exception_handler(BadRequest)
     @app.exception_handler(ValueError)
@@ -108,12 +138,56 @@ def create_app(store: PriceStore, token: str) -> FastAPI:
 
     @app.post("/backtest")
     def backtest(req: BacktestIn):
-        return run_backtest(store, req)
+        return run_backtest(store, req, funds)
+
+    @app.post("/funds/import")
+    def fund_import(req: FundImportIn):
+        try:
+            data = base64.b64decode(req.content_b64)
+        except Exception:
+            raise BadRequest("ファイルを読み込めませんでした") from None
+        try:
+            parsed = parse_fund_csv(data, req.mapping)
+        except NeedMapping as e:
+            return JSONResponse({"need_mapping": True, "error": str(e), "columns": e.columns, "preview": e.preview}, status_code=422)
+        name = req.name or req.filename.rsplit(".", 1)[0]
+        try:
+            return funds.save(name, parsed, req.filename, overwrite=req.overwrite)
+        except FundExists as e:
+            return JSONResponse({"exists": True, "error": f"{e}。置き換えますか？", "name": name}, status_code=409)
+
+    @app.post("/actual/analyze")
+    def actual_analyze(req: ActualIn):
+        # 取引履歴は保存もログ出力もしない（この関数の中だけで使う）
+        files = []
+        for f in req.files:
+            try:
+                files.append((f.filename, base64.b64decode(f.content_b64)))
+            except Exception:
+                raise BadRequest("ファイルを読み込めませんでした") from None
+        hist = parse_rakuten(files)
+        out = analyze(store, hist.trades, req.benchmark, date.today())
+        out["notes"] = hist.notes + out["notes"]
+        return out
+
+    @app.get("/funds")
+    def fund_list():
+        return {"funds": funds.list()}
+
+    @app.delete("/funds/{fid}")
+    def fund_delete(fid: str):
+        funds.delete(fid)
+        return {"ok": True}
 
     return app
 
 
-def _load(store: PriceStore, asset: Asset, req: BacktestIn, notes: list[str], flags: dict) -> pd.DataFrame:
+def _load(store: PriceStore, asset: Asset, req: BacktestIn, notes: list[str], flags: dict, funds: FundStore | None = None) -> pd.DataFrame:
+    if asset.kind == "fund":
+        px = funds.get(asset.code, req.start, req.end, reinvest=req.adjusted)
+        if not req.adjusted:
+            notes.append(f"{asset.name}: 分配金を含まない基準価額で計算しています。")
+        return px
     try:
         px = store.get(asset, req.start, req.end, req.adjusted)
     except DataUnavailable as e:
@@ -140,7 +214,7 @@ def unit_for(asset: Asset, use_lot: bool) -> float:
     return asset.lot
 
 
-def run_backtest(store: PriceStore, req: BacktestIn) -> dict:
+def run_backtest(store: PriceStore, req: BacktestIn, funds: FundStore | None = None) -> dict:
     if req.start >= req.end:
         raise BadRequest("開始日は終了日より前にしてください")
     sdef = STRATEGIES.get(req.strategy)
@@ -149,6 +223,12 @@ def run_backtest(store: PriceStore, req: BacktestIn) -> dict:
     if req.strategy != "rebalance" and len(req.assets) != 1:
         raise BadRequest("複数の銘柄を指定できるのは定期リバランスだけです")
     assets = [resolve(a.kind, a.code) for a in req.assets]
+    for i, a in enumerate(assets):
+        if a.kind == "fund":
+            n = funds.name(a.code) if funds else None
+            if n is None:
+                raise DataUnavailable("ファンドが見つかりません（取り込み直してください）", "not_found")
+            assets[i] = dataclasses.replace(a, name=n)
     currencies = {a.currency for a in assets}
     if req.currency == "LOCAL" and len(currencies) > 1:
         raise BadRequest("通貨の異なる銘柄を組み合わせるときは、円表示だけ使えます")
@@ -156,7 +236,7 @@ def run_backtest(store: PriceStore, req: BacktestIn) -> dict:
     names = {a.code: a.name for a in assets}
     notes: list[str] = []
     flags = {"stale": False}
-    pxs = {a.code: _load(store, a, req, notes, flags) for a in assets}
+    pxs = {a.code: _load(store, a, req, notes, flags, funds) for a in assets}
     if any(len(p) < 2 for p in pxs.values()):
         raise BadRequest("検証期間のデータが足りません（期間を広げてください）")
 
@@ -217,7 +297,7 @@ def run_backtest(store: PriceStore, req: BacktestIn) -> dict:
             "benchmark": _series(bench.equity),
             "drawdown": _series(drawdown(res.equity)),
             "price": _series(px0["close"]),
-            "trades": [_trade(t, names, a0.name) for t in res.trades],
+            "trades": [_trade(t, names, a0.name, {a.code: a.kind for a in assets}, a0.kind) for t in res.trades],
             "skipped_for_cash": res.skipped_for_cash,
             "liquidated_on": res.liquidated_on.isoformat() if res.liquidated_on else None,
             "stale": flags["stale"],

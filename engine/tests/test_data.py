@@ -170,3 +170,40 @@ def test_split_fix_can_be_disabled():
     closes = [100.0, 101.0, 202.0, 203.0]  # 本物の +100% 急騰
     df, notes = fix_price_anomalies(make_px(closes), split_fix=False)
     assert df["close"].tolist() == closes and notes == []
+
+
+def test_splits_cached_and_refreshed(tmp_path):
+    calls = []
+    t = [1000.0]
+
+    def sd(sym):
+        calls.append(sym)
+        return pd.Series([2.0], index=pd.DatetimeIndex(["2020-01-06"]))
+
+    s = PriceStore(tmp_path / "p.db", FakeDownloader({}), now=lambda: t[0], split_downloader=sd)
+    a = resolve("jp_stock", "7203")
+    ser, failed = s.splits(a)
+    assert not failed and list(ser.values) == [2.0] and ser.index[0] == pd.Timestamp("2020-01-06")
+    s.splits(a)
+    assert calls == ["7203.T"]
+    t[0] += 6 * 3600 + 1
+    s.splits(a)
+    assert calls == ["7203.T", "7203.T"]
+
+
+def test_splits_no_splits_is_cached_too(tmp_path):
+    calls = []
+    s = PriceStore(tmp_path / "p.db", FakeDownloader({}), split_downloader=lambda sym: calls.append(sym) or pd.Series(dtype=float))
+    a = resolve("jp_stock", "7203")
+    assert s.splits(a)[0].empty
+    s.splits(a)
+    assert len(calls) == 1
+
+
+def test_splits_failure_returns_empty_flag(tmp_path):
+    def sd(sym):
+        raise ConnectionError()
+
+    s = PriceStore(tmp_path / "p.db", FakeDownloader({}), split_downloader=sd)
+    ser, failed = s.splits(resolve("us_stock", "AAPL"))
+    assert ser.empty and failed

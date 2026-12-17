@@ -3,15 +3,20 @@ import { join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
 import { EngineProcess } from './engine'
 import { setupAutoUpdate } from './updater'
+import { initLog, log } from './log'
 
 const isDev = !app.isPackaged
 // 通しテスト用: 設定・キャッシュの保存先を差し替える
 if (process.env.MOSHIMO_USER_DATA) app.setPath('userData', process.env.MOSHIMO_USER_DATA)
+initLog(app.getPath('userData'))
+log(`起動 version=${app.getVersion()} packaged=${app.isPackaged}`)
+process.on('uncaughtException', (e) => log(`予期しないエラー: ${e?.stack ?? e}`))
+process.on('unhandledRejection', (e: any) => log(`未処理のエラー: ${e?.stack ?? e}`))
 let win: BrowserWindow | null = null
 let engine: EngineProcess | null = null
 let engineReady: Promise<unknown> | null = null
 
-const ALLOWED_EXTERNAL = [/^https:\/\/mileage-techno\.com\//, /^https:\/\/github\.com\/lets2009\/moshimo-backtest/, /^https:\/\/finance\.yahoo\.com\//]
+const ALLOWED_EXTERNAL = [/^https:\/\/mileage-techno\.com\//, /^https:\/\/github\.com\/lets2009\/moshimo-backtest/, /^https:\/\/finance\.yahoo\.com\//, /^https:\/\/toushin-lib\.fwg\.ne\.jp\//]
 
 function engineCommand(): { command: string; args: string[]; cwd?: string } {
   if (isDev) {
@@ -28,7 +33,7 @@ function createWindow(): void {
     height: 900,
     minWidth: 1000,
     minHeight: 700,
-    title: 'もしもバックテスト',
+    title: 'タラレバラボ',
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -45,25 +50,44 @@ function createWindow(): void {
     if (ALLOWED_EXTERNAL.some((r) => r.test(url))) shell.openExternal(url)
     return { action: 'deny' }
   })
+  win.webContents.on('render-process-gone', (_e, d) => log(`画面のプロセスが終了: ${d.reason} code=${d.exitCode}`))
+  win.webContents.on('did-fail-load', (_e, code, desc) => log(`画面の読み込みに失敗: ${code} ${desc}`))
+  win.on('closed', () => log('ウィンドウを閉じた'))
   if (isDev && process.env['ELECTRON_RENDERER_URL']) win.loadURL(process.env['ELECTRON_RENDERER_URL'])
   else win.loadFile(join(__dirname, '../renderer/index.html'))
 }
 
+// 既に開いているウィンドウを確実に前に出す（Windows は他アプリの前面化を制限することがあるため、
+// 一瞬だけ最前面にし、それでも前に出なければタスクバーで点滅させる）
+function bringToFront(w: BrowserWindow): void {
+  if (w.isMinimized()) w.restore()
+  if (!w.isVisible()) w.show()
+  w.setAlwaysOnTop(true)
+  w.focus()
+  w.setAlwaysOnTop(false)
+  if (!w.isFocused()) w.flashFrame(true)
+}
+
 if (!app.requestSingleInstanceLock()) {
+  log('すでに起動中のため、こちらは終了して先に開いているウィンドウを前に出します')
   app.quit()
 } else {
   app.on('second-instance', () => {
-    if (!win) return
-    if (win.isMinimized()) win.restore()
-    win.focus()
+    log('2つ目の起動を検出、ウィンドウを前に出します')
+    if (win && !win.isDestroyed()) bringToFront(win)
   })
+  app.on('child-process-gone', (_e, d) => log(`子プロセスが終了: ${d.type} ${d.reason} code=${d.exitCode}`))
 
   app.whenReady().then(() => {
     engine = new EngineProcess({ ...engineCommand(), dataDir: app.getPath('userData') })
-    engine.onEvent((e) => win?.webContents.send('engine:event', e))
-    engineReady = engine.start().catch((err) => {
+    engine.onEvent((e) => {
+      log(`エンジン: ${e}`)
+      win?.webContents.send('engine:event', e)
+    })
+    engineReady = engine.start().then(() => log('エンジン準備完了'), (err) => {
+      log(`エンジンの起動に失敗: ${err?.message ?? err}`)
       win?.webContents.send('engine:event', 'failed')
-      dialog.showErrorBox('もしもバックテスト', String(err?.message ?? err))
+      dialog.showErrorBox('タラレバラボ', String(err?.message ?? err))
     })
 
     ipcMain.handle('engine:info', async () => {
@@ -89,6 +113,7 @@ if (!app.requestSingleInstanceLock()) {
     if (quitting || !engine) return
     e.preventDefault()
     quitting = true
+    log('終了')
     engine.stop().finally(() => app.quit())
   })
   app.on('window-all-closed', () => app.quit())

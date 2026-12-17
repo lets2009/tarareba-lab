@@ -21,3 +21,9 @@ def fake_downloader(symbol: str, start: date, end: date, adjusted: bool) -> pd.D
     open_ = close * (1 + rng.normal(0, 0.003, len(idx)))
     df = pd.DataFrame({"open": open_, "high": np.maximum(open_, close) * 1.005, "low": np.minimum(open_, close) * 0.995, "close": close}, index=idx)
     return df.loc[(df.index.date >= start) & (df.index.date <= end)]
+
+
+def fake_splits(symbol: str) -> pd.Series:
+    if symbol.startswith("8888"):
+        return pd.Series([2.0], index=pd.DatetimeIndex(["2020-01-06"]))
+    return pd.Series(dtype=float)
