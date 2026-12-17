@@ -1,0 +1,161 @@
+import subprocess
+import sys
+import urllib.request
+
+import numpy as np
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+
+from moshimo.api import create_app
+from moshimo.data import PriceStore
+
+from conftest import FakeDownloader, make_px
+
+TOKEN = "t0ken"
+H = {"Authorization": f"Bearer {TOKEN}"}
+
+
+def series(n=400, seed=0, base=100.0, start="2020-01-01"):
+    rng = np.random.default_rng(seed)
+    c = base + np.cumsum(rng.normal(0, 1, n))
+    return make_px(list(np.maximum(c, 1)), start=start)
+
+
+TABLE = {"7203.T": series(), "AAPL": series(seed=1), "USDJPY=X": make_px([150.0] * 400, start="2020-01-01"), "1306.T": series(seed=2)}
+
+
+@pytest.fixture
+def client(tmp_path):
+    return TestClient(create_app(PriceStore(tmp_path / "p.db", FakeDownloader(TABLE)), TOKEN))
+
+
+def body(**kw):
+    b = {
+        "assets": [{"kind": "jp_stock", "code": "7203", "weight": 1.0}],
+        "start": "2019-06-01",
+        "end": "2021-06-30",
+        "strategy": "ma_cross",
+        "params": {"short": 5, "long": 20},
+        "use_lot": False,
+    }
+    b.update(kw)
+    return b
+
+
+def test_requires_token(client):
+    assert client.get("/health").status_code == 401
+    assert client.get("/health", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert client.get("/health", headers=H).json()["ok"] is True
+
+
+def test_preflight_without_token(client):
+    r = client.options("/backtest", headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "authorization,content-type"})
+    assert r.status_code == 200
+
+
+def test_meta_has_strategies_and_disclaimer(client):
+    j = client.get("/meta", headers=H).json()
+    assert len(j["strategies"]) == 7
+    assert "投資助言ではありません" in j["disclaimer"]
+    assert {p["code"] for p in j["index_presets"]} >= {"N225", "SPX"}
+    assert j["fx_pairs"][0] == "USDJPY"
+
+
+def test_backtest_happy(client):
+    r = client.post("/backtest", headers=H, json=body())
+    assert r.status_code == 200, r.text
+    j = r.json()
+    for k in ["metrics", "benchmark_metrics", "equity", "benchmark", "drawdown", "price", "trades", "notes"]:
+        assert k in j
+    assert j["period"][0] == "2020-01-01"  # データのある期間に切り詰め
+    assert j["equity"][0][1] == 1_000_000
+    assert j["trades"] and j["trades"][0]["entry_date"]
+
+
+def test_unknown_symbol_404(client):
+    r = client.post("/backtest", headers=H, json=body(assets=[{"kind": "jp_stock", "code": "9999"}]))
+    assert r.status_code == 404 and "銘柄が見つかりません" in r.json()["error"]
+
+
+def test_offline_503(tmp_path):
+    c = TestClient(create_app(PriceStore(tmp_path / "p.db", FakeDownloader(error=ConnectionError())), TOKEN))
+    r = c.post("/backtest", headers=H, json=body())
+    assert r.status_code == 503 and "通信" in r.json()["error"]
+
+
+def test_invalid_input_400(client):
+    r = client.post("/backtest", headers=H, json=body(params={"short": 50, "long": 20}))
+    assert r.status_code == 400 and r.json()["error"]
+
+
+def test_short_ignored_for_stock(client):
+    r = client.post("/backtest", headers=H, json=body(direction="both"))
+    assert all(t["side"] == "long" for t in r.json()["trades"])
+
+
+def test_fx_both_directions(client):
+    r = client.post("/backtest", headers=H, json=body(assets=[{"kind": "jp_stock", "code": "7203"}], direction="both"))
+    assert r.status_code == 200
+    fx_body = body(assets=[{"kind": "fx", "code": "USDJPY"}], direction="both")
+    TABLE["USDJPY=X"] = series(seed=4, base=150)
+    try:
+        j = client.post("/backtest", headers=H, json=fx_body).json()
+        assert {t["side"] for t in j["trades"]} == {"long", "short"}
+        assert any("スワップ" in n for n in j["notes"])
+    finally:
+        TABLE["USDJPY=X"] = make_px([150.0] * 400, start="2020-01-01")
+
+
+def test_us_stock_converted_to_jpy(client):
+    jp = client.post("/backtest", headers=H, json=body(assets=[{"kind": "us_stock", "code": "AAPL"}], strategy="buy_and_hold", params={}, currency="JPY")).json()
+    loc = client.post("/backtest", headers=H, json=body(assets=[{"kind": "us_stock", "code": "AAPL"}], strategy="buy_and_hold", params={}, currency="LOCAL")).json()
+    assert jp["price"][0][1] == pytest.approx(loc["price"][0][1] * 150)
+    assert any("円換算" in n for n in jp["notes"])
+
+
+def test_dca(client):
+    j = client.post("/backtest", headers=H, json=body(strategy="dca", params={"monthly": 30000, "day": 1}, initial_cash=0)).json()
+    assert j["invested"][-1][1] == 30000 * len(j["trades"])
+    assert j["benchmark"][0][1] == pytest.approx(j["invested"][-1][1])
+
+
+def test_rebalance(client):
+    j = client.post(
+        "/backtest",
+        headers=H,
+        json=body(assets=[{"kind": "jp_stock", "code": "7203", "weight": 0.5}, {"kind": "index", "code": "TOPIX", "weight": 0.5}], strategy="rebalance", params={"freq": "Q"}),
+    ).json()
+    assert {t["symbol"] for t in j["trades"]} == {"7203", "TOPIX"}
+
+
+def test_multiple_assets_only_for_rebalance(client):
+    r = client.post("/backtest", headers=H, json=body(assets=[{"kind": "jp_stock", "code": "7203"}, {"kind": "index", "code": "TOPIX"}]))
+    assert r.status_code == 400
+
+
+def test_too_short_period_400(client):
+    r = client.post("/backtest", headers=H, json=body(start="2019-12-01", end="2020-01-01"))
+    assert r.status_code == 400 and "足りません" in r.json()["error"]
+
+
+def test_main_prints_ready(tmp_path):
+    p = subprocess.Popen([sys.executable, "-m", "moshimo", "--port", "0", "--token", TOKEN, "--data-dir", str(tmp_path)], stdout=subprocess.PIPE, text=True)
+    try:
+        line = p.stdout.readline().strip()
+        assert line.startswith("READY ")
+        port = int(line.split()[1])
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/health", headers=H)
+        assert urllib.request.urlopen(req, timeout=10).status == 200
+    finally:
+        p.terminate()
+        p.wait(10)
+
+
+def test_use_lot_false_still_respects_index_min_unit(client):
+    from moshimo.api import unit_for
+    from moshimo.symbols import resolve as r
+
+    assert unit_for(r("jp_stock", "7203"), False) == 1
+    assert unit_for(r("jp_stock", "7203"), True) == 100
+    assert unit_for(r("index", "SPX"), False) == 0.001

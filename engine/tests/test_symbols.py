@@ -43,3 +43,9 @@ def test_presets_listed():
 def test_invalid(k, c):
     with pytest.raises(ValueError):
         resolve(k, c)
+
+
+def test_index_allows_fractional_units():
+    assert resolve("index", "SPX").lot == 0.001
+    assert resolve("index", "N225").lot == 0.001
+    assert resolve("index", "TOPIX").lot == 1  # 実在の ETF

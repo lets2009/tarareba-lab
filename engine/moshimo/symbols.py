@@ -22,11 +22,11 @@ class Asset:
 
 
 INDEX_PRESETS: dict[str, Asset] = {
-    "N225": Asset("index", "N225", "^N225", "日経平均株価", "JPY", 1),
+    "N225": Asset("index", "N225", "^N225", "日経平均株価", "JPY", 0.001),
     "TOPIX": Asset("index", "TOPIX", "1306.T", "TOPIX連動ETF（1306）", "JPY", 1),
-    "SPX": Asset("index", "SPX", "^GSPC", "S&P500", "USD", 1),
-    "DJI": Asset("index", "DJI", "^DJI", "NYダウ", "USD", 1),
-    "NDX": Asset("index", "NDX", "^IXIC", "ナスダック総合", "USD", 1),
+    "SPX": Asset("index", "SPX", "^GSPC", "S&P500", "USD", 0.001),
+    "DJI": Asset("index", "DJI", "^DJI", "NYダウ", "USD", 0.001),
+    "NDX": Asset("index", "NDX", "^IXIC", "ナスダック総合", "USD", 0.001),
 }
 
 FX_PAIRS = ["USDJPY", "EURJPY", "GBPJPY", "AUDJPY"]
