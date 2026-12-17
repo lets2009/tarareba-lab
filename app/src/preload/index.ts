@@ -10,6 +10,8 @@ async function api(path: string, init: RequestInit = {}): Promise<any> {
     headers: { 'Content-Type': 'application/json', ...(init.headers ?? {}), Authorization: `Bearer ${info.token}` }
   })
   const body = await res.json().catch(() => ({}))
+  // 列の指定が必要な取り込みは例外にせず本文を返す（contextBridge は Error の独自プロパティを渡せない）
+  if (res.status === 422 && body?.need_mapping) return body
   if (!res.ok) throw new Error(body?.error ?? `エラーが発生しました（${res.status}）`)
   return body
 }

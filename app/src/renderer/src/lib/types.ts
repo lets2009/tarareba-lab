@@ -55,7 +55,15 @@ export interface Result {
   notes: string[]
   display_currency?: 'JPY' | 'USD'
 }
-export type AssetKind = 'jp_stock' | 'us_stock' | 'index' | 'fx'
+export type AssetKind = 'jp_stock' | 'us_stock' | 'index' | 'fx' | 'fund'
+export interface FundInfo {
+  id: string
+  name: string
+  start: string
+  end: string
+  rows: number
+  distributions: number
+}
 export interface AssetInput {
   kind: AssetKind
   code: string
