@@ -32,6 +32,8 @@ export interface Trade {
   symbol: string
   note: string
   name: string
+  qty_unit?: string | null
+  price_unit?: string | null
 }
 export interface Metrics {
   final_equity: number

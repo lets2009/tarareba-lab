@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from . import __version__
-from .funds import FundStore, NeedMapping, parse_fund_csv
+from .funds import FundExists, FundStore, NeedMapping, parse_fund_csv
 from .data import DataUnavailable, PriceStore, fix_price_anomalies, to_jpy
 from .metrics import compute_metrics, drawdown
 from .plans import simulate_dca, simulate_rebalance
@@ -58,6 +58,7 @@ class FundImportIn(BaseModel):
     content_b64: str
     name: str | None = None
     mapping: dict | None = None
+    overwrite: bool = False
 
 
 class BadRequest(Exception):
@@ -68,11 +69,18 @@ def _series(s: pd.Series) -> list:
     return [[d.date().isoformat(), None if pd.isna(v) else round(float(v), 6)] for d, v in s.items()]
 
 
-def _trade(t, names: dict[str, str], default_name: str) -> dict:
+FUND_UNIT = 10000  # 基準価額は1万口あたり。内部の数量は1万口単位
+
+
+def _trade(t, names: dict[str, str], default_name: str, kinds: dict[str, str], default_kind: str) -> dict:
     d = dataclasses.asdict(t)
     for k in ("entry_date", "exit_date"):
         d[k] = d[k].isoformat() if d[k] else None
     d["name"] = names.get(d["symbol"], d["symbol"]) if d["symbol"] else default_name
+    if kinds.get(d["symbol"], default_kind) == "fund":
+        d["qty"] = round(d["qty"] * FUND_UNIT)
+        d["qty_unit"] = "口"
+        d["price_unit"] = "1万口あたり"
     return d
 
 
@@ -131,7 +139,10 @@ def create_app(store: PriceStore, token: str, funds: FundStore | None = None) ->
         except NeedMapping as e:
             return JSONResponse({"need_mapping": True, "error": str(e), "columns": e.columns, "preview": e.preview}, status_code=422)
         name = req.name or req.filename.rsplit(".", 1)[0]
-        return funds.save(name, parsed, req.filename)
+        try:
+            return funds.save(name, parsed, req.filename, overwrite=req.overwrite)
+        except FundExists as e:
+            return JSONResponse({"exists": True, "error": f"{e}。置き換えますか？", "name": name}, status_code=409)
 
     @app.get("/funds")
     def fund_list():
@@ -260,7 +271,7 @@ def run_backtest(store: PriceStore, req: BacktestIn, funds: FundStore | None = N
             "benchmark": _series(bench.equity),
             "drawdown": _series(drawdown(res.equity)),
             "price": _series(px0["close"]),
-            "trades": [_trade(t, names, a0.name) for t in res.trades],
+            "trades": [_trade(t, names, a0.name, {a.code: a.kind for a in assets}, a0.kind) for t in res.trades],
             "skipped_for_cash": res.skipped_for_cash,
             "liquidated_on": res.liquidated_on.isoformat() if res.liquidated_on else None,
             "stale": flags["stale"],

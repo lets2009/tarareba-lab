@@ -242,3 +242,20 @@ def test_fund_rebalance_with_stock(client):
     fid = import_fund(client).json()["id"]
     j = client.post("/backtest", headers=H, json=body(assets=[{"kind": "fund", "code": fid, "weight": 0.5}, {"kind": "jp_stock", "code": "7203", "weight": 0.5}], strategy="rebalance", params={"freq": "Y"})).json()
     assert {t["name"] for t in j["trades"]} >= {"サンプル投信"}
+
+
+def test_fund_import_same_name_conflict_then_overwrite(client):
+    assert import_fund(client).status_code == 200
+    r = import_fund(client)
+    assert r.status_code == 409 and r.json()["exists"] is True
+    assert import_fund(client, overwrite=True).status_code == 200
+
+
+def test_fund_trades_quantity_in_kuchi(client):
+    fid = import_fund(client).json()["id"]
+    j = client.post("/backtest", headers=H, json=body(assets=[{"kind": "fund", "code": fid}], strategy="dca", params={"monthly": 30000, "day": 1}, initial_cash=0)).json()
+    t = j["trades"][0]
+    assert t["qty_unit"] == "口" and t["qty"] >= 1 and float(t["qty"]).is_integer()
+    assert t["price_unit"] == "1万口あたり"
+    s = client.post("/backtest", headers=H, json=body()).json()["trades"][0]
+    assert s.get("qty_unit") in (None, "株")

@@ -86,7 +86,7 @@ def test_get_raw_nav(fs):
 
 def test_same_name_overwrites(fs):
     fs.save("A", parse_fund_csv(KYOKAI.encode("cp932")), "1.csv")
-    info = fs.save("A", parse_fund_csv("年月日,基準価額\n2025/01/06,200\n2025/01/07,201\n".encode()), "2.csv")
+    info = fs.save("A", parse_fund_csv("年月日,基準価額\n2025/01/06,200\n2025/01/07,201\n".encode()), "2.csv", overwrite=True)
     assert info["id"] == "F1" and len(fs.list()) == 1
     df = fs.get("F1", date(2020, 1, 1), date(2030, 1, 1), reinvest=True)
     assert list(df["close"]) == [200, 201]
@@ -98,3 +98,54 @@ def test_delete_and_missing(fs):
     assert fs.list() == []
     with pytest.raises(DataUnavailable):
         fs.get("F1", date(2024, 1, 1), date(2024, 1, 31), reinvest=True)
+
+
+# --- 最終レビュー指摘 ---
+
+def test_reinvest_nav_column_not_taken_as_distribution():
+    csv = "基準日,基準価額(円),分配金再投資基準価額(円),純資産総額,分配金(円)\n2024/01/04,10000,12000,5,0\n2024/01/05,10100,12100,5,0\n"
+    p = parse_fund_csv(csv.encode())
+    assert list(p.nav.values) == [10000, 10100]
+    assert (p.distribution == 0).all()
+
+
+def test_price_prefers_kijunkagaku_over_change_columns():
+    csv = "日付,前日比,基準価額,騰落率\n2024/01/04,10,10000,0.1\n2024/01/05,100,10100,1.0\n"
+    assert list(parse_fund_csv(csv.encode()).nav.values) == [10000, 10100]
+
+
+def test_ambiguous_price_columns_need_mapping():
+    csv = "日付,基準価額A,基準価額B\n2024/01/04,1,2\n2024/01/05,1,2\n"
+    with pytest.raises(NeedMapping):
+        parse_fund_csv(csv.encode())
+
+
+def test_distribution_on_most_rows_is_suspicious():
+    csv = "日付,基準価額,分配金\n2024/01/04,10000,12000\n2024/01/05,10100,12100\n2024/01/09,10200,12200\n"
+    with pytest.raises(NeedMapping):
+        parse_fund_csv(csv.encode())
+
+
+def test_title_rows_above_table():
+    csv = "ファンド名：テスト投信\n\n基準価額一覧\n日付,基準価額\n2024/01/04,10000\n2024/01/05,10100\n"
+    assert list(parse_fund_csv(csv.encode()).nav.values) == [10000, 10100]
+
+
+def test_title_rows_need_mapping_returns_real_header():
+    csv = "ファンド名：テスト\n\na,b\n2024/01/04,1\n2024/01/05,2\n"
+    with pytest.raises(NeedMapping) as e:
+        parse_fund_csv(csv.encode())
+    assert e.value.columns == ["a", "b"]
+
+
+def test_excel_resaved_dates_with_time():
+    csv = "日付,基準価額\n2024/01/04 0:00,10000\n2024/1/5 0:00,10100\n"
+    assert len(parse_fund_csv(csv.encode()).nav) == 2
+
+
+def test_same_name_requires_overwrite_flag(fs):
+    from moshimo.funds import FundExists
+
+    fs.save("A", parse_fund_csv(KYOKAI.encode("cp932")), "1.csv")
+    with pytest.raises(FundExists):
+        fs.save("A", parse_fund_csv(KYOKAI.encode("cp932")), "2.csv", overwrite=False)

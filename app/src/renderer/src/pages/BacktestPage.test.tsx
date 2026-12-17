@@ -223,3 +223,44 @@ it('adjusted label mentions distributions for funds', async () => {
   await userEvent.click(screen.getByText('詳細設定'))
   expect(screen.getByText(/分配金を再投資したものとして計算する/)).toBeInTheDocument()
 })
+
+it('same-name import asks before replacing', async () => {
+  const calls = mockApi()
+  importHandler = (b) =>
+    b.overwrite
+      ? { id: 'F1', name: b.name, start: '2024-01-04', end: '2024-01-05', rows: 2, distributions: 0 }
+      : { exists: true, error: '「x」は取り込み済みです。置き換えますか？', name: b.name }
+  await ready()
+  await userEvent.click(screen.getByRole('radio', { name: '投資信託' }))
+  await userEvent.upload(screen.getByLabelText('CSVファイル'), new File(['a'], 'x.csv'))
+  await userEvent.click(screen.getByRole('button', { name: '取り込む' }))
+  expect(await screen.findByText(/取り込み済みです/)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: '置き換える' }))
+  await waitFor(() => expect(screen.getByLabelText('銘柄コード')).toHaveValue('F1'))
+  expect(calls.filter((c) => c.import).at(-1).import.overwrite).toBe(true)
+})
+
+it('deletes an imported fund after confirming', async () => {
+  FUNDS = [{ id: 'F1', name: 'X', start: '2024-01-04', end: '2024-01-05', rows: 2, distributions: 0 }]
+  mockApi()
+  await ready()
+  await userEvent.click(screen.getByRole('radio', { name: '投資信託' }))
+  await userEvent.click(screen.getByRole('button', { name: 'このファンドを削除' }))
+  const api = (window as any).moshimo.api
+  expect(api.mock.calls.some((c: any[]) => c[1]?.method === 'DELETE')).toBe(false)
+  FUNDS = []
+  await userEvent.click(screen.getByRole('button', { name: '削除する' }))
+  await waitFor(() => expect(api.mock.calls.some((c: any[]) => c[0] === '/funds/F1' && c[1]?.method === 'DELETE')).toBe(true))
+  expect(await screen.findByText('まだ取り込んだファンドがありません。')).toBeInTheDocument()
+})
+
+it('shows fund trade quantity in 口 with price unit note', async () => {
+  FUNDS = [{ id: 'F1', name: 'X', start: '2024-01-04', end: '2024-01-05', rows: 2, distributions: 0 }]
+  const fundResult = { ...RESULT, trades: [{ ...RESULT.trades[0], qty: 29412, qty_unit: '口', price_unit: '1万口あたり' }] }
+  mockApi(() => fundResult)
+  await ready()
+  await userEvent.click(screen.getByRole('radio', { name: '投資信託' }))
+  await userEvent.click(screen.getByRole('button', { name: '検証する' }))
+  expect(await screen.findByText('29,412 口')).toBeInTheDocument()
+  expect(screen.getByText(/1万口あたり/)).toBeInTheDocument()
+})

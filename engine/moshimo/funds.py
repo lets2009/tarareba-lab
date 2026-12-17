@@ -48,6 +48,7 @@ def _date(v: str) -> pd.Timestamp | None:
     m = _JP_DATE.match(v)
     if m:
         return pd.Timestamp(int(m[1]), int(m[2]), int(m[3]))
+    v = re.split(r"[\sT]", v, maxsplit=1)[0]  # Excel で保存し直すと「2024/01/04 0:00」になる
     if not re.match(r"^\d{4}[/\-.]\d{1,2}[/\-.]\d{1,2}$", v) and not re.match(r"^\d{8}$", v):
         return None
     try:
@@ -66,14 +67,39 @@ def _num(v: str) -> float | None:
         return None
 
 
+_PRICE_EXCLUDE = ("再投資", "前日比", "騰落", "前日", "累計")
+_DIST_EXCLUDE = ("再投資", "累計")
+
+
+def _header_index(rows: list[list[str]]) -> int:
+    """表の上にタイトル行などがあっても、見出し行の位置を見つける。"""
+    for i, r in enumerate(rows[:20]):
+        if any(_date(c) is not None for c in r):
+            return max(i - 1, 0)
+    for i, r in enumerate(rows[:20]):
+        if any(k in c for c in r for k in PRICE_KEYS):
+            return i
+    return 0
+
+
+def _pick(header: list[str], keys, exclude) -> list[int]:
+    return [i for i, h in enumerate(header) if any(k in h for k in keys) and not any(x in h for x in exclude)]
+
+
 def parse_fund_csv(data: bytes, mapping: dict | None = None) -> ParsedFund:
     rows = [r for r in csv.reader(io.StringIO(_decode(data))) if any(c.strip() for c in r)]
     if not rows:
         raise ValueError("CSV が空です")
-    header = [h.strip() for h in rows[0]]
-    body = rows[1:]
+    hi = _header_index(rows)
+    header = [h.strip() for h in rows[hi]]
+    body = rows[hi + 1 :]
     if not body:
         raise ValueError("基準価額の行が見つかりませんでした")
+    width = max(len(header), *(len(r) for r in body[:50]))
+    header += [""] * (width - len(header))
+
+    def need() -> NeedMapping:
+        return NeedMapping(header, [(r + [""] * width)[:width] for r in body[:5]])
 
     if mapping:
         try:
@@ -84,12 +110,22 @@ def parse_fund_csv(data: bytes, mapping: dict | None = None) -> ParsedFund:
         except ValueError:
             raise ValueError("指定された列が CSV にありません") from None
     else:
-        pi = next((i for i, h in enumerate(header) if any(k in h for k in PRICE_KEYS)), None)
-        xi = next((i for i, h in enumerate(header) if any(k in h for k in DIST_KEYS)), None)
+        prices = _pick(header, PRICE_KEYS, _PRICE_EXCLUDE)
+        if len(prices) > 1:
+            first = [i for i in prices if header[i].startswith("基準価額")]
+            prices = first if len(first) == 1 else prices
+        dists = _pick(header, DIST_KEYS, _DIST_EXCLUDE)
         sample = body[:20]
-        di = next((i for i in range(len(header)) if sample and sum(_date(r[i]) is not None for r in sample if i < len(r)) >= max(1, len(sample) // 2)), None)
-        if pi is None or di is None:
-            raise NeedMapping(header, [r[: len(header)] for r in body[:5]])
+        di = next((i for i in range(width) if sample and sum(_date(r[i]) is not None for r in sample if i < len(r)) >= max(1, len(sample) // 2)), None)
+        if len(prices) != 1 or di is None or len(dists) > 1:
+            raise need()
+        pi = prices[0]
+        xi = dists[0] if dists else None
+        if xi is not None:
+            vals = [_num(r[xi]) for r in body if xi < len(r)]
+            pos = sum(1 for v in vals if v and v > 0)
+            if vals and pos * 2 >= len(vals) and len(vals) >= 2:
+                raise need()  # ほぼ毎日入っている列は分配金ではない可能性が高い
 
     nav: dict[pd.Timestamp, float] = {}
     dist_v: dict[pd.Timestamp, float] = {}
@@ -106,6 +142,10 @@ def parse_fund_csv(data: bytes, mapping: dict | None = None) -> ParsedFund:
     s = pd.Series(nav, dtype=float).sort_index()
     x = pd.Series(dist_v, dtype=float).reindex(s.index).fillna(0.0)
     return ParsedFund(s, x, header)
+
+
+class FundExists(Exception):
+    """同じ名前のファンドが既にある（置き換えるには overwrite=True）。"""
 
 
 class FundStore:
@@ -132,12 +172,14 @@ class FundStore:
         ).fetchone()
         return {"id": fid, "name": name, "source": source, "start": start, "end": end, "rows": rows, "distributions": int(dists or 0)}
 
-    def save(self, name: str, parsed: ParsedFund, source: str) -> dict:
+    def save(self, name: str, parsed: ParsedFund, source: str, overwrite: bool = False) -> dict:
         from datetime import datetime
 
         name = (name or "").strip() or "名称未設定の投信"
         with self._conn() as c:
             row = c.execute("SELECT id FROM funds WHERE name=?", (name,)).fetchone()
+            if row and not overwrite:
+                raise FundExists(f"「{name}」は取り込み済みです")
             if row:
                 fid = row[0]
                 c.execute("UPDATE funds SET source=?, imported_at=? WHERE id=?", (source, datetime.now().isoformat(timespec="seconds"), fid))

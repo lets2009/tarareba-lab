@@ -38,6 +38,19 @@ export default function BacktestPage({ meta }: { meta: Meta }) {
     setAssets((prev) => prev.map((a, i) => (i === index ? { ...a, kind: 'fund', code: f.id } : a)))
   }
 
+  const fundDelete = async (id: string) => {
+    try {
+      await window.moshimo.api(`/funds/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    } catch (e: any) {
+      setError(String(e?.message ?? e))
+      return
+    }
+    const j = await window.moshimo.api('/funds').catch(() => ({ funds: funds.filter((f) => f.id !== id) }))
+    const rest: FundInfo[] = j.funds ?? []
+    setFunds(rest)
+    setAssets((prev) => prev.map((a) => (a.kind === 'fund' && a.code === id ? { ...a, code: rest[0]?.id ?? '' } : a)))
+  }
+
   const multi = strategy === 'rebalance'
   const isFx = !multi && assets[0].kind === 'fx'
   const hasUsd = assets.some((a) => a.kind === 'us_stock' || (a.kind === 'index' && ['SPX', 'DJI', 'NDX'].includes(a.code)))
@@ -95,7 +108,7 @@ export default function BacktestPage({ meta }: { meta: Meta }) {
     <div className="layout">
       <aside className="panel">
         <StrategyForm strategies={strategies} value={strategy} params={params} onStrategy={changeStrategy} onParams={setParams} />
-        <AssetPicker assets={assets} meta={meta} funds={funds} multi={multi} onChange={setAssets} onFundImported={fundImported} />
+        <AssetPicker assets={assets} meta={meta} funds={funds} multi={multi} onChange={setAssets} onFundImported={fundImported} onFundDelete={fundDelete} />
         <fieldset>
           <legend>期間</legend>
           <div className="row">

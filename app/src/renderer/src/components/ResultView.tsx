@@ -118,7 +118,7 @@ export default function ResultView({ result }: { result: Result }) {
                 <td>{t.name}</td>
                 <td>{t.note}</td>
                 <td>{t.side === 'long' ? '買い' : '売り'}</td>
-                <td className="r">{t.qty.toLocaleString('ja-JP', { maximumFractionDigits: 3 })}</td>
+                <td className="r">{t.qty.toLocaleString('ja-JP', { maximumFractionDigits: 3 })}{t.qty_unit ? ` ${t.qty_unit}` : ''}</td>
                 <td>{t.entry_date}</td>
                 <td className="r">{t.entry_price.toLocaleString('ja-JP', { maximumFractionDigits: 3 })}</td>
                 <td>{t.exit_date ?? '保有中'}</td>
@@ -129,6 +129,7 @@ export default function ResultView({ result }: { result: Result }) {
           </tbody>
         </table>
       </div>
+      {result.trades.some((t) => t.price_unit) && <p className="muted">投資信託の約定価格・決済価格は1万口あたりの基準価額です。</p>}
     </section>
   )
 }
