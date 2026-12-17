@@ -84,3 +84,10 @@ def test_unknown_csv_raises_when_nothing_readable():
 def test_duplicate_file_deduped():
     h = parse_rakuten([("a.csv", JP), ("a (1).csv", JP)])
     assert len(h.trades) == 3
+
+
+def test_unparsed_rows_counted_in_note():
+    data = csv(JP_HEAD, jp_row("2020/1/6", "7203", "トヨタ", "買付", "100", "1,000.0", "100,000"), jp_row("2020/1/7", "7203", "トヨタ", "入庫", "100", "1,000.0", "100,000"))
+    h = parse_rakuten([("jp.csv", data)])
+    assert len(h.trades) == 1
+    assert any("読み取れなかった行 1 件" in n for n in h.notes)

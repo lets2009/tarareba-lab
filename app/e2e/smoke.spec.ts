@@ -118,6 +118,6 @@ test('import rakuten csv and compare with index', async () => {
   await w.getByRole('button', { name: '比べる' }).click()
   await expect(w.getByTestId('actual-actual_pnl')).toContainText('円', { timeout: 60_000 })
   await expect(w.getByText('テスト廃止').first()).toBeVisible()
-  await expect(w.getByText(/株価が取れない銘柄/)).toBeVisible()
+  await expect(w.getByText(/株価が取れない銘柄（上場廃止/)).toBeVisible()
   await app.close()
 })

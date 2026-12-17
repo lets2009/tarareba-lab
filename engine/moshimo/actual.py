@@ -43,19 +43,19 @@ class _Sym:
     wins: int = 0
     losses: int = 0
     oversold: int = 0
-    last_unit_jpy: float = 0.0  # 株価が取れないときの評価単価（最後の約定、1株＝今の単位あたり）
+    unit_steps: list = field(default_factory=list)  # 株価が取れないときの評価単価（約定ごと、以後その単価で評価）
 
     @property
     def price_ok(self) -> bool:
         return self.close is not None and not self.close.empty
 
 
-def _jpy(store: PriceStore, df: pd.DataFrame, asset: Asset, start: date, end: date, flags: dict) -> pd.DataFrame:
+def _jpy(df: pd.DataFrame, asset: Asset, usdjpy: pd.Series | None) -> pd.DataFrame:
     if asset.currency != "USD":
         return df
-    fx = store.get(resolve("fx", "USDJPY"), start, end, False)
-    flags["stale"] |= bool(fx.attrs.get("stale"))
-    return to_jpy(df, fx["close"])
+    if usdjpy is None:
+        raise DataUnavailable("ドル円レートを取得できませんでした", "not_found")
+    return to_jpy(df, usdjpy)
 
 
 def _factor(splits: pd.Series, d: date, today: date) -> float:
@@ -92,25 +92,52 @@ def analyze(store: PriceStore, trades: list[ActualTrade], benchmark: str, today:
         syms.setdefault((t.market, t.code), _Sym(t.market, t.code, t.name))
     no_price, no_split, mismatch = [], [], []
 
-    def load(key: tuple[str, str], s: _Sym) -> None:
+    # ドル円は最初に1回だけ取る（銘柄ごとに別の期間で取り合うと、キャッシュの置き換えが競合するため）
+    usdjpy = None
+    if any(k[0] == "us" for k in syms) or BENCHMARKS[benchmark].currency == "USD":
+        try:
+            fx = store.get(resolve("fx", "USDJPY"), start, today, False)
+            flags["stale"] |= bool(fx.attrs.get("stale"))
+            usdjpy = fx["close"]
+        except DataUnavailable:
+            usdjpy = None
+
+    def load(key: tuple[str, str], s: _Sym) -> tuple[bool, bool]:
+        """(古いデータを使った, 分割が取れなかった)。例外は銘柄ごとに閉じ込める。"""
         first = next(t.date for t in trades if (t.market, t.code) == key)
         try:
             s.asset = resolve("jp_stock" if s.market == "jp" else "us_stock", s.code)
             px = store.get(s.asset, first, today, False)
-            flags["stale"] |= bool(px.attrs.get("stale"))
             s.local = px["close"]
-            s.close = _jpy(store, px, s.asset, first, today, flags)["close"]
-        except (DataUnavailable, ValueError):
+            s.close = _jpy(px, s.asset, usdjpy)["close"]
+            s.splits, failed = store.splits(s.asset)
+            return bool(px.attrs.get("stale")), failed
+        except Exception:  # 上場廃止・コード不正・保存先の一時的なロックなど
             s.close = None
-            return
-        s.splits, failed = store.splits(s.asset)
-        if failed:
-            no_split.append(f"{s.name}（{s.code}）")
+            return False, False
 
     # 銘柄が多いと1件ずつでは時間がかかるので並行して取得する
     with ThreadPoolExecutor(max_workers=6) as ex:
-        list(ex.map(lambda kv: load(*kv), syms.items()))
-    no_price.extend(f"{s.name}（{s.code}）" for s in syms.values() if not s.price_ok)
+        results = list(ex.map(lambda kv: load(*kv), syms.items()))
+    for s, (stale, failed) in zip(syms.values(), results):
+        flags["stale"] |= stale
+        if failed and s.price_ok:
+            no_split.append(f"{s.name}（{s.code}）")
+
+    # 約定単価と株価が大きく違う銘柄（コードの再利用・分割の取り漏れなど）は、株価を使わない
+    for s in syms.values():
+        if not s.price_ok:
+            continue
+        for t in trades:
+            if (t.market, t.code) != (s.market, s.code):
+                continue
+            ref = _asof(s.local, t.date)
+            f = _factor(s.splits, t.date, today)
+            if ref and not 0.6 < (t.price / f) / ref < 1.6:
+                mismatch.append(s)
+                s.close, s.splits = None, pd.Series(dtype=float)
+                break
+    no_price.extend(f"{s.name}（{s.code}）" for s in syms.values() if not s.price_ok and s not in mismatch)
 
     # --- ① 実際の成績（移動平均法）と ③ 売らなかったら
     not_sold = []
@@ -120,11 +147,8 @@ def analyze(store: PriceStore, trades: list[ActualTrade], benchmark: str, today:
         s = syms[(t.market, t.code)]
         f = _factor(s.splits, t.date, today) if s.price_ok else 1.0
         q = t.qty * f
-        s.last_unit_jpy = t.amount_jpy / q if q else s.last_unit_jpy
-        if s.price_ok and s.local is not None and s not in mismatch:
-            ref = _asof(s.local, t.date)
-            if ref and not 0.6 < (t.price / f) / ref < 1.6:
-                mismatch.append(s)
+        if q:
+            s.unit_steps.append((t.date, t.amount_jpy / q))
         if t.side == "buy":
             s.held += q
             s.cost += t.amount_jpy
@@ -145,7 +169,8 @@ def analyze(store: PriceStore, trades: list[ActualTrade], benchmark: str, today:
             s.wins += pnl > 0
             s.losses += pnl <= 0
         events[t.date].append((s, -matched))
-        cash_events[t.date] += t.amount_jpy
+        # 記録より多く売った分（期間前の買い・入庫など）は取得額が分からないので、比較の現金にも入れない
+        cash_events[t.date] += t.amount_jpy * matched / q if matched > EPS else 0.0
         latest = float(s.close.iloc[-1]) if s.price_ok else None
         value_now = q * latest if latest is not None else None
         not_sold.append(
@@ -180,7 +205,9 @@ def analyze(store: PriceStore, trades: list[ActualTrade], benchmark: str, today:
         if s.price_ok:
             p = s.close.reindex(days.union(s.close.index)).ffill().bfill().reindex(days)
         else:
-            p = pd.Series(s.last_unit_jpy, index=days)
+            steps = pd.Series({pd.Timestamp(d): u for d, u in s.unit_steps})
+            steps = steps.groupby(level=0).last()
+            p = steps.reindex(days.union(steps.index)).ffill().bfill().reindex(days)
         value += held_df[i].clip(lower=0) * p
     # --- ② もしも指数だったら
     b = BENCHMARKS[benchmark]
@@ -191,7 +218,7 @@ def analyze(store: PriceStore, trades: list[ActualTrade], benchmark: str, today:
     flags["stale"] |= bool(bpx.attrs.get("stale"))
     bpx, fixes = fix_price_anomalies(bpx, split_fix=True)
     notes.extend(f"{b.name}: {n}" for n in fixes)
-    bclose = _jpy(store, bpx, b, start, today, flags)["close"]
+    bclose = _jpy(bpx, b, usdjpy)["close"]
     b_start = bclose.index[0].date()
     t0 = max(start, b_start)
     if t0 > start:
@@ -242,7 +269,7 @@ def analyze(store: PriceStore, trades: list[ActualTrade], benchmark: str, today:
     if no_split:
         notes.append("株式分割の情報が取れなかった銘柄: " + "、".join(no_split) + "。分割をまたぐ株数がずれている可能性があります。")
     if mismatch:
-        notes.append("約定単価と株価が大きく違う銘柄: " + "、".join(f"{s.name}（{s.code}）" for s in mismatch) + "。分割の取り漏れなどで、評価額が正しくない可能性があります。")
+        notes.append("約定単価と株価が大きく違う銘柄: " + "、".join(f"{s.name}（{s.code}）" for s in mismatch) + "。銘柄コードの再利用や分割の取り漏れの可能性があるため、株価を使わず、株価が取れない銘柄と同じ扱いにしました。")
     over = [f"{s.name}（{s.code}）" for s in syms.values() if s.oversold]
     if over:
         notes.append("記録より多く売っている銘柄: " + "、".join(over) + "。取引履歴の期間より前に買った株や、移管・入庫の株と思われます。多い分の損益は計算していません。")

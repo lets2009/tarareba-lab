@@ -98,7 +98,7 @@ def parse_rakuten(files: list[tuple[str, bytes]]) -> ParsedHistory:
     merged: Counter[ActualTrade] = Counter()
     notes: list[str] = []
     credit = [0]
-    fund_skipped = unknown = 0
+    fund_skipped = unknown = skipped = 0
     for _name, data in files:
         try:
             rows = list(csv.DictReader(io.StringIO(_decode(data))))
@@ -116,7 +116,10 @@ def parse_rakuten(files: list[tuple[str, bytes]]) -> ParsedHistory:
         else:
             unknown += 1
             continue
-        counts = Counter(t for t in (conv(r, credit) for r in rows) if t is not None)
+        before = credit[0]
+        parsed = [conv(r, credit) for r in rows]
+        skipped += sum(1 for t in parsed if t is None) - (credit[0] - before)
+        counts = Counter(t for t in parsed if t is not None)
         # 期間が重なる別ファイル・同じファイルの選び直しで二重に数えない（ファイルごとの件数の多い方）
         for t, n in counts.items():
             merged[t] = max(merged[t], n)
@@ -124,6 +127,8 @@ def parse_rakuten(files: list[tuple[str, bytes]]) -> ParsedHistory:
         notes.append("投資信託は今回は対象外のため、投資信託の取引履歴は読み飛ばしました。")
     if credit[0]:
         notes.append(f"信用取引 {credit[0]} 件は対象外のため除きました。")
+    if skipped:
+        notes.append(f"読み取れなかった行 {skipped} 件を除きました（入出庫・現引など、買付／売付以外の取引）。記録より多く売っている銘柄があれば、これが原因のことがあります。")
     if unknown and merged:
         notes.append(f"楽天証券の取引履歴ではないファイル {unknown} 件を読み飛ばしました。")
     if not merged:

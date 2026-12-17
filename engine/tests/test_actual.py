@@ -122,3 +122,58 @@ def test_xirr_present(tmp_path):
     st = mk(tmp_path, {"7203.T": px})
     r = analyze(st, [T("2024-01-02", "7203", "buy", 100, 100_000)], "TOPIX", TODAY)
     assert r["summary"]["actual_xirr"] > 0 and abs(r["summary"]["bench_xirr"]) < 1e-6
+
+
+# --- 最終レビュー指摘 ---
+
+def test_oversell_does_not_inflate_pnl(tmp_path):
+    st = mk(tmp_path, {"7203.T": flat(1000.0)})
+    r = analyze(st, [T("2024-01-02", "7203", "buy", 100, 100_000), T("2024-01-03", "7203", "sell", 300, 300_000)], "TOPIX", TODAY)
+    assert r["summary"]["actual_pnl"] == pytest.approx(r["summary"]["realized"]) == pytest.approx(0, abs=1e-6)
+    assert r["summary"]["diff"] == pytest.approx(0, abs=1e-6)
+    assert not any("指数側の持ち分" in n for n in r["notes"])
+
+
+def test_price_mismatch_symbol_treated_as_no_price(tmp_path):
+    st = mk(tmp_path, {"7203.T": flat(1000.0)})  # 実際は 100円で売買（コード再利用など）
+    r = analyze(st, [T("2024-01-02", "7203", "buy", 100, 10_000), T("2024-01-03", "7203", "sell", 50, 5_000)], "TOPIX", TODAY)
+    assert sym(r, "7203")["price_ok"] is False
+    assert r["not_sold"][0]["value_now"] is None and r["not_sold_total"] == 0
+    assert any("約定単価と株価が大きく違う" in n for n in r["notes"])
+
+
+def test_no_price_holding_valued_at_each_trade_price(tmp_path):
+    st = mk(tmp_path, {})
+    trades = [T("2024-01-02", "9999", "buy", 100, 100_000), T("2024-01-10", "9999", "sell", 50, 5_000)]
+    r = analyze(st, trades, "TOPIX", TODAY)
+    by_day = {d: a for d, a, _ in r["curve"]}
+    assert by_day["2024-01-05"] == pytest.approx(0, abs=1e-6)  # 売る前は買った単価で評価（後の安値で遡って評価しない）
+
+
+def test_usdjpy_fetched_once_from_earliest_date(tmp_path):
+    calls = []
+    fd = FakeDownloader({"1306.T": flat(100.0), "AAPL": flat(10.0), "MSFT": flat(20.0), "USDJPY=X": flat(150.0)})
+
+    def dl(symbol, start, end, adjusted):
+        calls.append((symbol, start))
+        return fd(symbol, start, end, adjusted)
+
+    st = PriceStore(tmp_path / "p.db", dl, split_downloader=lambda s: pd.Series(dtype=float))
+    trades = [T("2024-01-10", "AAPL", "buy", 1, 1_500, price=10.0, market="us"), T("2024-01-02", "MSFT", "buy", 1, 3_000, price=20.0, market="us")]
+    analyze(st, trades, "TOPIX", TODAY)
+    fx = [c for c in calls if c[0] == "USDJPY=X"]
+    assert len(fx) == 1 and fx[0][1] == date(2024, 1, 2)
+
+
+def test_unexpected_error_for_one_symbol_does_not_fail(tmp_path, monkeypatch):
+    st = mk(tmp_path, {"7203.T": flat(1000.0), "6758.T": flat(1000.0)})
+    orig = st.get
+
+    def get(asset, *a, **k):
+        if asset.code == "6758":
+            raise RuntimeError("database is locked")
+        return orig(asset, *a, **k)
+
+    monkeypatch.setattr(st, "get", get)
+    r = analyze(st, [T("2024-01-02", "7203", "buy", 100, 100_000), T("2024-01-02", "6758", "buy", 100, 100_000)], "TOPIX", TODAY)
+    assert sym(r, "6758")["price_ok"] is False and sym(r, "7203")["price_ok"] is True

@@ -102,7 +102,7 @@ class PriceStore:
             c.execute("CREATE TABLE IF NOT EXISTS splits_fetched(symbol TEXT PRIMARY KEY, fetched_at REAL)")
 
     def _conn(self) -> sqlite3.Connection:
-        return sqlite3.connect(self.db_path)
+        return sqlite3.connect(self.db_path, timeout=30)  # 並行取得でのロック待ち
 
     def _covered(self, sym: str, adj: int):
         with self._conn() as c:
