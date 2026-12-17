@@ -71,3 +71,49 @@ export interface AssetInput {
   code: string
   weight: number
 }
+
+export type Benchmark = 'N225' | 'TOPIX' | 'SPX' | 'ACWI'
+export interface ActualSymbol {
+  code: string
+  name: string
+  market: 'jp' | 'us'
+  realized: number
+  unrealized: number | null
+  total: number | null
+  wins: number
+  losses: number
+  held_qty: number
+  price_ok: boolean
+}
+export interface NotSold {
+  date: string
+  code: string
+  name: string
+  market: 'jp' | 'us'
+  qty: number
+  proceeds: number
+  value_now: number | null
+  diff: number | null
+}
+export interface ActualResult {
+  summary: {
+    actual_pnl: number
+    bench_pnl: number
+    diff: number
+    actual_xirr: number | null
+    bench_xirr: number | null
+    win_rate: number | null
+    sells: number
+    invested: number
+    realized: number
+    compare_start: string
+  }
+  curve: [string, number, number][]
+  by_symbol: ActualSymbol[]
+  not_sold: NotSold[]
+  not_sold_total: number
+  notes: string[]
+  benchmark_name: string
+  period: [string, string]
+  trade_count: number
+}

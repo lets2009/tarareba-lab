@@ -1,16 +1,8 @@
 import { useState } from 'react'
 import type { FundInfo } from '../lib/types'
+import { readBase64 } from '../lib/file'
 
 const LIB_URL = 'https://toushin-lib.fwg.ne.jp/FdsWeb/'
-
-function readBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader()
-    r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ''))
-    r.onerror = () => reject(new Error('ファイルを読み込めませんでした'))
-    r.readAsDataURL(file)
-  })
-}
 
 export default function FundImport({ onImported }: { onImported: (f: FundInfo) => void }) {
   const [file, setFile] = useState<File | null>(null)
