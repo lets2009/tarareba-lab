@@ -106,3 +106,87 @@ def parse_fund_csv(data: bytes, mapping: dict | None = None) -> ParsedFund:
     s = pd.Series(nav, dtype=float).sort_index()
     x = pd.Series(dist_v, dtype=float).reindex(s.index).fillna(0.0)
     return ParsedFund(s, x, header)
+
+
+class FundStore:
+    """取り込んだ投信の保存（利用者PC内の SQLite）。"""
+
+    def __init__(self, db_path):
+        import sqlite3
+        from pathlib import Path
+
+        self._sqlite3 = sqlite3
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._conn() as c:
+            c.execute("CREATE TABLE IF NOT EXISTS funds(id TEXT PRIMARY KEY, seq INTEGER, name TEXT UNIQUE, source TEXT, imported_at TEXT)")
+            c.execute("CREATE TABLE IF NOT EXISTS fund_prices(id TEXT, date TEXT, nav REAL, distribution REAL, PRIMARY KEY(id, date))")
+
+    def _conn(self):
+        return self._sqlite3.connect(self.db_path)
+
+    def _info(self, c, fid: str) -> dict:
+        name, source = c.execute("SELECT name, source FROM funds WHERE id=?", (fid,)).fetchone()
+        start, end, rows, dists = c.execute(
+            "SELECT MIN(date), MAX(date), COUNT(*), SUM(distribution > 0) FROM fund_prices WHERE id=?", (fid,)
+        ).fetchone()
+        return {"id": fid, "name": name, "source": source, "start": start, "end": end, "rows": rows, "distributions": int(dists or 0)}
+
+    def save(self, name: str, parsed: ParsedFund, source: str) -> dict:
+        from datetime import datetime
+
+        name = (name or "").strip() or "名称未設定の投信"
+        with self._conn() as c:
+            row = c.execute("SELECT id FROM funds WHERE name=?", (name,)).fetchone()
+            if row:
+                fid = row[0]
+                c.execute("UPDATE funds SET source=?, imported_at=? WHERE id=?", (source, datetime.now().isoformat(timespec="seconds"), fid))
+            else:
+                seq = (c.execute("SELECT COALESCE(MAX(seq), 0) FROM funds").fetchone()[0]) + 1
+                fid = f"F{seq}"
+                c.execute("INSERT INTO funds VALUES (?,?,?,?,?)", (fid, seq, name, source, datetime.now().isoformat(timespec="seconds")))
+            c.execute("DELETE FROM fund_prices WHERE id=?", (fid,))
+            c.executemany(
+                "INSERT INTO fund_prices VALUES (?,?,?,?)",
+                [(fid, d.date().isoformat(), float(v), float(parsed.distribution.get(d, 0.0))) for d, v in parsed.nav.items()],
+            )
+            return self._info(c, fid)
+
+    def list(self) -> list[dict]:
+        with self._conn() as c:
+            ids = [r[0] for r in c.execute("SELECT id FROM funds ORDER BY seq")]
+            return [self._info(c, i) for i in ids]
+
+    def name(self, fid: str) -> str | None:
+        with self._conn() as c:
+            row = c.execute("SELECT name FROM funds WHERE id=?", (fid,)).fetchone()
+        return row[0] if row else None
+
+    def delete(self, fid: str) -> None:
+        with self._conn() as c:
+            c.execute("DELETE FROM fund_prices WHERE id=?", (fid,))
+            c.execute("DELETE FROM funds WHERE id=?", (fid,))
+
+    def get(self, fid: str, start, end, reinvest: bool) -> pd.DataFrame:
+        from .data import DataUnavailable
+
+        with self._conn() as c:
+            rows = c.execute("SELECT date, nav, distribution FROM fund_prices WHERE id=? ORDER BY date", (fid,)).fetchall()
+        if not rows:
+            raise DataUnavailable("ファンドが見つかりません（取り込み直してください）", "not_found")
+        df = pd.DataFrame(rows, columns=["date", "nav", "dist"])
+        df.index = pd.DatetimeIndex(pd.to_datetime(df.pop("date")))
+        nav = df["nav"].astype(float)
+        if reinvest:
+            # 決算日（分配落ち後の基準価額 NAV_d）より前の価格に NAV_d/(NAV_d+D) を掛ける
+            step = pd.Series(1.0, index=df.index)
+            has = df["dist"] > 0
+            step[has] = nav[has] / (nav[has] + df["dist"][has])
+            factor = step[::-1].cumprod()[::-1].shift(-1).fillna(1.0)
+            nav = nav * factor
+        out = pd.DataFrame({"open": nav, "high": nav, "low": nav, "close": nav})
+        out = out.loc[(out.index.date >= start) & (out.index.date <= end)]
+        if out.empty:
+            raise DataUnavailable("指定した期間にこのファンドのデータがありません", "not_found")
+        out.attrs["stale"] = False
+        return out

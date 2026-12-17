@@ -203,3 +203,42 @@ def test_rebalance_mixed_currency_local_rejected(client):
         json=body(assets=[{"kind": "jp_stock", "code": "7203", "weight": 0.5}, {"kind": "us_stock", "code": "AAPL", "weight": 0.5}], strategy="rebalance", params={"freq": "Y"}, currency="LOCAL"),
     )
     assert r.status_code == 400 and "円" in r.json()["error"]
+
+
+import base64  # noqa: E402
+
+FUND_CSV = "年月日,基準価額(円),純資産総額（百万円）,分配金,決算期\n" + "".join(
+    f"{d.year}年{d.month:02d}月{d.day:02d}日,{10000 + i * 5},{100},{'300' if i == 200 else ''},\n" for i, d in enumerate(pd.bdate_range("2020-01-01", periods=400))
+)
+
+
+def import_fund(client, name="サンプル投信", csv_text=FUND_CSV, **kw):
+    return client.post("/funds/import", headers=H, json={"filename": "sample.csv", "content_b64": base64.b64encode(csv_text.encode("cp932")).decode(), "name": name, **kw})
+
+
+def test_fund_import_list_backtest_delete(client):
+    r = import_fund(client)
+    assert r.status_code == 200, r.text
+    fid = r.json()["id"]
+    assert client.get("/funds", headers=H).json()["funds"][0]["name"] == "サンプル投信"
+    j = client.post("/backtest", headers=H, json=body(assets=[{"kind": "fund", "code": fid}], strategy="dca", params={"monthly": 30000, "day": 1}, initial_cash=0)).json()
+    assert j["trades"] and j["trades"][0]["name"] == "サンプル投信"
+    raw = client.post("/backtest", headers=H, json=body(assets=[{"kind": "fund", "code": fid}], strategy="buy_and_hold", params={}, adjusted=False)).json()
+    assert any("分配金を含まない" in n for n in raw["notes"])
+    assert client.delete(f"/funds/{fid}", headers=H).json()["ok"] is True
+    assert client.post("/backtest", headers=H, json=body(assets=[{"kind": "fund", "code": fid}], strategy="buy_and_hold", params={})).status_code == 404
+
+
+def test_fund_import_need_mapping(client):
+    r = import_fund(client, csv_text="a,b\n2024/01/04,1\n2024/01/05,2\n")
+    assert r.status_code == 422
+    j = r.json()
+    assert j["need_mapping"] is True and j["columns"] == ["a", "b"]
+    r2 = import_fund(client, csv_text="a,b\n2024/01/04,1\n2024/01/05,2\n", mapping={"date": "a", "price": "b", "distribution": None})
+    assert r2.status_code == 200
+
+
+def test_fund_rebalance_with_stock(client):
+    fid = import_fund(client).json()["id"]
+    j = client.post("/backtest", headers=H, json=body(assets=[{"kind": "fund", "code": fid, "weight": 0.5}, {"kind": "jp_stock", "code": "7203", "weight": 0.5}], strategy="rebalance", params={"freq": "Y"})).json()
+    assert {t["name"] for t in j["trades"]} >= {"サンプル投信"}

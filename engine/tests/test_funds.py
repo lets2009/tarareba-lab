@@ -56,3 +56,45 @@ def test_mapping_used():
 def test_no_valid_rows():
     with pytest.raises(ValueError):
         parse_fund_csv("年月日,基準価額\n".encode())
+
+
+from datetime import date  # noqa: E402
+
+from moshimo.data import DataUnavailable  # noqa: E402
+from moshimo.funds import FundStore  # noqa: E402
+
+
+@pytest.fixture
+def fs(tmp_path):
+    return FundStore(tmp_path / "funds.db")
+
+
+def test_save_and_get_reinvest_adjusted(fs):
+    info = fs.save("テスト投信", parse_fund_csv(KYOKAI.encode("cp932")), "kyokai.csv")
+    assert info["id"] == "F1" and info["rows"] == 4 and info["distributions"] == 1
+    df = fs.get("F1", date(2024, 1, 1), date(2024, 1, 31), reinvest=True)
+    # 決算日 1/9: NAV_d=9600, D=500 → それより前は 9600/10100 倍
+    assert df["close"].iloc[0] == pytest.approx(10000 * 9600 / 10100)
+    assert df["close"].iloc[2] == 9600
+    assert (df["open"] == df["close"]).all()
+
+
+def test_get_raw_nav(fs):
+    fs.save("テスト投信", parse_fund_csv(KYOKAI.encode("cp932")), "k.csv")
+    assert fs.get("F1", date(2024, 1, 1), date(2024, 1, 31), reinvest=False)["close"].iloc[0] == 10000
+
+
+def test_same_name_overwrites(fs):
+    fs.save("A", parse_fund_csv(KYOKAI.encode("cp932")), "1.csv")
+    info = fs.save("A", parse_fund_csv("年月日,基準価額\n2025/01/06,200\n2025/01/07,201\n".encode()), "2.csv")
+    assert info["id"] == "F1" and len(fs.list()) == 1
+    df = fs.get("F1", date(2020, 1, 1), date(2030, 1, 1), reinvest=True)
+    assert list(df["close"]) == [200, 201]
+
+
+def test_delete_and_missing(fs):
+    fs.save("A", parse_fund_csv(KYOKAI.encode("cp932")), "1.csv")
+    fs.delete("F1")
+    assert fs.list() == []
+    with pytest.raises(DataUnavailable):
+        fs.get("F1", date(2024, 1, 1), date(2024, 1, 31), reinvest=True)
