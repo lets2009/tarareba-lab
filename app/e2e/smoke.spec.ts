@@ -108,3 +108,16 @@ test('import a fund csv (kyokai format, Shift_JIS) and run monthly investing', a
   await expect(w.locator('table')).toContainText('サンプル投信')
   await app.close()
 })
+
+test('import rakuten csv and compare with index', async () => {
+  const app = await launch(mkdtempSync(join(tmpdir(), 'moshimo-e2e-')))
+  const w = await app.firstWindow()
+  await w.getByRole('button', { name: '同意して始める' }).click()
+  await w.getByRole('tab', { name: '実際の売買と比べる' }).click()
+  await w.getByLabel('取引履歴CSV').setInputFiles(join(__dirname, 'fixtures', 'rakuten-jp.csv'))
+  await w.getByRole('button', { name: '比べる' }).click()
+  await expect(w.getByTestId('actual-actual_pnl')).toContainText('円', { timeout: 60_000 })
+  await expect(w.getByText('テスト廃止').first()).toBeVisible()
+  await expect(w.getByText(/株価が取れない銘柄/)).toBeVisible()
+  await app.close()
+})
