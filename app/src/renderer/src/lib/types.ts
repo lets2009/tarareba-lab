@@ -53,6 +53,7 @@ export interface Result {
   invested?: Point[]
   trades: Trade[]
   notes: string[]
+  display_currency?: 'JPY' | 'USD'
 }
 export type AssetKind = 'jp_stock' | 'us_stock' | 'index' | 'fx'
 export interface AssetInput {

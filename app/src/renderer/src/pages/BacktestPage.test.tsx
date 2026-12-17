@@ -130,3 +130,26 @@ it('shows engine restart message', async () => {
   cb('restarted')
   expect(await screen.findByText(/計算エンジンが停止しました。再起動しました/)).toBeInTheDocument()
 })
+
+
+it('shows dollars when result is in USD', async () => {
+  mockApi(() => ({ ...RESULT, display_currency: 'USD' }))
+  await ready()
+  await userEvent.click(screen.getByRole('radio', { name: '米国株' }))
+  await userEvent.type(screen.getByLabelText('銘柄コード'), 'AAPL')
+  await userEvent.click(screen.getByText('詳細設定'))
+  await userEvent.selectOptions(screen.getByLabelText('表示通貨'), 'LOCAL')
+  expect(screen.getByText('初期資金（ドル）')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: '検証する' }))
+  const card = await screen.findByTestId('metric-final_equity')
+  expect(card).toHaveTextContent('1,200,000 ドル')
+  expect(card).not.toHaveTextContent('円')
+})
+
+it('currency selector hidden for rebalance', async () => {
+  mockApi()
+  await ready()
+  await userEvent.selectOptions(screen.getByLabelText('戦略'), 'rebalance')
+  await userEvent.click(screen.getByText('詳細設定'))
+  expect(screen.queryByLabelText('表示通貨')).toBeNull()
+})

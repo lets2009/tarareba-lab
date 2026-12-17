@@ -28,13 +28,13 @@ def test_second_call_hits_cache(tmp_path):
     assert len(a) == 23
 
 
-def test_extends_range_fetches_only_missing(tmp_path):
+def test_extension_refetches_whole_span(tmp_path):
     fake = FakeDownloader({"7203.T": FULL})
     s = store(tmp_path, fake)
     s.get(A, d1, d2, True)
     df = s.get(A, d1, d3, True)
     assert fake.calls == 2
-    assert fake.ranges[-1][0] > d2
+    assert fake.ranges[-1] == (d1, d3)  # 分割・配当の再調整に追従するため全期間を取り直す
     assert len(df) == 60
 
 
@@ -117,3 +117,56 @@ def test_normal_series_untouched():
     df, notes = fix_price_anomalies(FULL)
     pd.testing.assert_frame_equal(df, FULL)
     assert notes == []
+
+
+class Clock:
+    def __init__(self):
+        self.t = 1_000_000.0
+
+    def __call__(self):
+        return self.t
+
+
+def test_refetch_replaces_old_rows_after_split(tmp_path):
+    pre = make_px([100.0] * 60, start="2024-01-01")
+    post = make_px([50.0] * 60, start="2024-01-01")  # 2:1 分割後、Yahoo は過去分も 50 に調整して返す
+    clock = Clock()
+    s = PriceStore(tmp_path / "p.db", FakeDownloader({"7203.T": pre.iloc[:23]}), now=clock)
+    s.get(A, d1, d2, True)
+    s.downloader = FakeDownloader({"7203.T": post})
+    clock.t += 7 * 3600
+    df = s.get(A, d1, d3, True)
+    assert (df["close"] == 50.0).all()
+
+
+def test_empty_response_not_recorded(tmp_path):
+    s = store(tmp_path, FakeDownloader({}))
+    with pytest.raises(DataUnavailable):
+        s.get(A, d1, d2, True)
+    s.downloader = FakeDownloader({"7203.T": FULL})
+    assert len(s.get(A, d1, d2, True)) == 23
+
+
+def test_covered_end_is_last_returned_date_and_refreshes_later(tmp_path):
+    clock = Clock()
+    fake = FakeDownloader({"7203.T": FULL})
+    s = PriceStore(tmp_path / "p.db", fake, now=clock)
+    future = date(2030, 1, 1)
+    s.get(A, d1, future, True)
+    s.get(A, d1, future, True)
+    assert fake.calls == 1  # 直後は取り直さない
+    clock.t += 7 * 3600
+    s.get(A, d1, future, True)
+    assert fake.calls == 2  # 時間が経てば新しい日足を取りに行く
+
+
+def test_open_zero_replaced_by_close():
+    px = make_px([100.0, 101.0, 102.0], opens=[100.0, 0.0, 102.0])
+    df, notes = fix_price_anomalies(px, split_fix=False)
+    assert df["open"].iloc[1] == 101.0
+
+
+def test_split_fix_can_be_disabled():
+    closes = [100.0, 101.0, 202.0, 203.0]  # 本物の +100% 急騰
+    df, notes = fix_price_anomalies(make_px(closes), split_fix=False)
+    assert df["close"].tolist() == closes and notes == []

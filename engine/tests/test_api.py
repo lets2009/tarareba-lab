@@ -173,3 +173,33 @@ def test_unadjusted_split_is_fixed_and_noted(tmp_path):
     j = c.post("/backtest", headers=H, json=body(assets=[{"kind": "index", "code": "TOPIX"}], strategy="buy_and_hold", params={})).json()
     assert any("分割" in n and "TOPIX" in n for n in j["notes"])
     assert j["price"][0][1] == pytest.approx(1000.0 * 103.0 / 1029.0, rel=1e-6)
+
+
+def test_stock_real_jump_not_rewritten(tmp_path):
+    closes = [100.0 + i for i in range(30)] + [260.0 + i for i in range(30)]  # 本物の +100% 急騰
+    c = TestClient(create_app(PriceStore(tmp_path / "p.db", FakeDownloader({"7203.T": make_px(closes, start="2020-01-01")})), TOKEN))
+    j = c.post("/backtest", headers=H, json=body(strategy="buy_and_hold", params={})).json()
+    assert j["price"][0][1] == 100.0
+    assert not any("分割" in n for n in j["notes"])
+
+
+def test_local_currency_reports_usd(client):
+    j = client.post("/backtest", headers=H, json=body(assets=[{"kind": "us_stock", "code": "AAPL"}], strategy="buy_and_hold", params={}, currency="LOCAL", initial_cash=10000)).json()
+    assert j["display_currency"] == "USD"
+    assert j["equity"][0][1] == 10000
+    jp = client.post("/backtest", headers=H, json=body()).json()
+    assert jp["display_currency"] == "JPY"
+
+
+def test_local_currency_ignored_for_jpy_assets(client):
+    j = client.post("/backtest", headers=H, json=body(currency="LOCAL")).json()
+    assert j["display_currency"] == "JPY"
+
+
+def test_rebalance_mixed_currency_local_rejected(client):
+    r = client.post(
+        "/backtest",
+        headers=H,
+        json=body(assets=[{"kind": "jp_stock", "code": "7203", "weight": 0.5}, {"kind": "us_stock", "code": "AAPL", "weight": 0.5}], strategy="rebalance", params={"freq": "Y"}, currency="LOCAL"),
+    )
+    assert r.status_code == 400 and "円" in r.json()["error"]

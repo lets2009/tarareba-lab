@@ -1,10 +1,10 @@
 import { useMemo } from 'react'
 import { Area, AreaChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { Metrics, Result } from '../lib/types'
-import { pct, yen } from '../lib/format'
+import { money, pct } from '../lib/format'
 import { tradesToCsv } from '../lib/csv'
 
-const CARDS: { key: keyof Metrics; label: string; fmt: (v: any) => string }[] = [
+const cards = (yen: (v: any) => string): { key: keyof Metrics; label: string; fmt: (v: any) => string }[] => [
   { key: 'final_equity', label: '最終資産', fmt: yen },
   { key: 'profit', label: '損益', fmt: yen },
   { key: 'cagr', label: '年率リターン', fmt: (v) => pct(v) },
@@ -18,6 +18,8 @@ const C_BENCH = '#9ca3af'
 const yAxisYen = (v: number) => (Math.abs(v) >= 1e8 ? `${(v / 1e8).toFixed(1)}億` : Math.abs(v) >= 1e4 ? `${Math.round(v / 1e4)}万` : String(v))
 
 export default function ResultView({ result }: { result: Result }) {
+  const yen = money(result.display_currency ?? 'JPY')
+  const CARDS = cards(yen)
   const curve = useMemo(() => {
     const b = new Map(result.benchmark)
     const inv = new Map(result.invested ?? [])

@@ -2,7 +2,11 @@ import { randomBytes } from 'node:crypto'
 import { spawn, execFile, type ChildProcess } from 'node:child_process'
 
 export type EngineEvent = 'restarted' | 'failed'
-export type Spawner = (command: string, args: string[], opts: { cwd?: string; env: NodeJS.ProcessEnv; windowsHide: boolean }) => ChildProcess
+export type Spawner = (
+  command: string,
+  args: string[],
+  opts: { cwd?: string; env: NodeJS.ProcessEnv; windowsHide: boolean; stdio: ['ignore', 'pipe', 'ignore'] }
+) => ChildProcess
 
 export interface EngineInfo {
   port: number
@@ -45,7 +49,7 @@ export class EngineProcess {
 
   constructor(opts: EngineOptions) {
     this.opts = {
-      readyTimeoutMs: 20000,
+      readyTimeoutMs: 60000,
       spawner: spawn as unknown as Spawner,
       killTree: defaultKillTree,
       ...opts
@@ -67,7 +71,9 @@ export class EngineProcess {
     const child = spawner(command, [...args, '--port', '0', '--data-dir', dataDir], {
       cwd,
       env: { ...process.env, MOSHIMO_TOKEN: token, PYTHONIOENCODING: 'utf-8' },
-      windowsHide: true
+      windowsHide: true,
+      // stderr は読まない（読まないパイプが満杯になるとエンジンが止まるため捨てる）
+      stdio: ['ignore', 'pipe', 'ignore']
     })
     this.child = child
 
@@ -77,6 +83,9 @@ export class EngineProcess {
       const timer = setTimeout(() => {
         if (settled) return
         settled = true
+        // 遅れて起動したエンジンを残さない・再起動もさせない
+        if (this.child === child) this.child = null
+        if (child.pid) void this.opts.killTree(child.pid)
         reject(new Error('計算エンジンを起動できませんでした'))
       }, readyTimeoutMs)
 

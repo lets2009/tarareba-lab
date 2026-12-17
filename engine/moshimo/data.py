@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import time
 import urllib.request
 from datetime import date, timedelta
 from pathlib import Path
@@ -52,33 +53,52 @@ def yahoo_downloader(symbol: str, start: date, end: date, adjusted: bool) -> pd.
     return df
 
 
+REFRESH_SECONDS = 6 * 3600  # 直近の日足を取り直す間隔
+
+
 class PriceStore:
-    def __init__(self, db_path: Path, downloader: Downloader = yahoo_downloader):
+    """価格の SQLite キャッシュ。
+
+    取り足すときは保存済みの期間も含めて全期間を取り直して置き換える
+    （分割・配当で Yahoo が過去の価格を調整し直すため、継ぎ目で段差を作らない）。
+    空の応答は記録しない。取得済みの終端は実際に返ってきた最終日。
+    """
+
+    def __init__(self, db_path: Path, downloader: Downloader = yahoo_downloader, now: Callable[[], float] = time.time):
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.downloader = downloader
+        self.now = now
         with self._conn() as c:
             c.execute(
                 "CREATE TABLE IF NOT EXISTS prices(symbol TEXT, adjusted INTEGER, date TEXT, open REAL, high REAL, low REAL, close REAL,"
                 " PRIMARY KEY(symbol, adjusted, date))"
             )
-            c.execute("CREATE TABLE IF NOT EXISTS ranges(symbol TEXT, adjusted INTEGER, start TEXT, end TEXT, PRIMARY KEY(symbol, adjusted))")
+            c.execute(
+                "CREATE TABLE IF NOT EXISTS ranges2(symbol TEXT, adjusted INTEGER, start TEXT, req_end TEXT, data_end TEXT, fetched_at REAL,"
+                " PRIMARY KEY(symbol, adjusted))"
+            )
 
     def _conn(self) -> sqlite3.Connection:
         return sqlite3.connect(self.db_path)
 
-    def _covered(self, sym: str, adj: int) -> tuple[date, date] | None:
+    def _covered(self, sym: str, adj: int):
         with self._conn() as c:
-            row = c.execute("SELECT start, end FROM ranges WHERE symbol=? AND adjusted=?", (sym, adj)).fetchone()
-        return (date.fromisoformat(row[0]), date.fromisoformat(row[1])) if row else None
+            row = c.execute("SELECT start, req_end, data_end, fetched_at FROM ranges2 WHERE symbol=? AND adjusted=?", (sym, adj)).fetchone()
+        if not row:
+            return None
+        return date.fromisoformat(row[0]), date.fromisoformat(row[1]), date.fromisoformat(row[2]), float(row[3])
 
-    def _save(self, sym: str, adj: int, df: pd.DataFrame, start: date, end: date) -> None:
-        cov = self._covered(sym, adj)
-        new_start, new_end = (min(start, cov[0]), max(end, cov[1])) if cov else (start, end)
+    def _replace(self, sym: str, adj: int, df: pd.DataFrame, start: date, req_end: date) -> None:
         rows = [(sym, adj, d.date().isoformat(), *map(float, r)) for d, r in zip(df.index, df[COLS].itertuples(index=False))]
+        data_end = min(df.index[-1].date(), req_end)
         with self._conn() as c:
+            c.execute("DELETE FROM prices WHERE symbol=? AND adjusted=?", (sym, adj))
             c.executemany("INSERT OR REPLACE INTO prices VALUES (?,?,?,?,?,?,?)", rows)
-            c.execute("INSERT OR REPLACE INTO ranges VALUES (?,?,?,?)", (sym, adj, new_start.isoformat(), new_end.isoformat()))
+            c.execute(
+                "INSERT OR REPLACE INTO ranges2 VALUES (?,?,?,?,?,?)",
+                (sym, adj, start.isoformat(), req_end.isoformat(), data_end.isoformat(), self.now()),
+            )
 
     def _load(self, sym: str, adj: int, start: date, end: date) -> pd.DataFrame:
         with self._conn() as c:
@@ -94,22 +114,22 @@ class PriceStore:
         sym, adj = asset.yahoo, int(adjusted)
         cov = self._covered(sym, adj)
         if cov is None:
-            missing = [(start, end)]
+            need, s0, e0 = True, start, end
         else:
-            missing = []
-            if start < cov[0]:
-                missing.append((start, cov[0] - timedelta(days=1)))
-            if end > cov[1]:
-                missing.append((cov[1] + timedelta(days=1), end))
+            c_start, c_req_end, c_data_end, fetched_at = cov
+            old = self.now() - fetched_at > REFRESH_SECONDS
+            need = start < c_start or end > c_req_end or (end > c_data_end and old)
+            s0, e0 = min(start, c_start), max(end, c_req_end)
         stale = False
-        for s, e in missing:
+        if need:
             try:
-                df = self.downloader(sym, s, e, adjusted)
+                df = self.downloader(sym, s0, e0, adjusted)
             except Exception:
                 stale = True
-                continue
-            df = df[COLS].dropna() if len(df) else df
-            self._save(sym, adj, df, s, e)
+            else:
+                df = df[COLS].dropna() if len(df) else df
+                if len(df):
+                    self._replace(sym, adj, df, s0, e0)
         out = self._load(sym, adj, start, end)
         if out.empty:
             if stale:
@@ -142,13 +162,18 @@ def _split_factor(ratio: float) -> float | None:
     return None
 
 
-def fix_price_anomalies(df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
+def fix_price_anomalies(df: pd.DataFrame, split_fix: bool = True) -> tuple[pd.DataFrame, list[str]]:
     """分割未反映の段差を補正し、数日で戻る桁違いの異常値を除く。
 
     Yahoo のデータは一部の ETF 等で分割が反映されていないことがあるため。
     """
     out = df.copy()
     notes: list[str] = []
+    # 始値が 0 以下・桁違いの行は終値で置き換える（その価格で約定させない）
+    bad_open = (out["open"] <= 0) | (out["open"] / out["close"] > 2) | (out["open"] / out["close"] < 0.5)
+    out.loc[bad_open, "open"] = out.loc[bad_open, "close"]
+    if not split_fix:
+        return out, notes
     i = 1
     while i < len(out):
         c = out["close"].to_numpy()

@@ -121,7 +121,8 @@ def _load(store: PriceStore, asset: Asset, req: BacktestIn, notes: list[str], fl
             raise DataUnavailable(f"{e}（{asset.code}）", e.kind) from None
         raise
     flags["stale"] |= bool(px.attrs.get("stale"))
-    px, fixes = fix_price_anomalies(px)
+    # 分割の取り漏れ補正は指数・ETF だけ（個別株の本物の急騰を書き換えないため）
+    px, fixes = fix_price_anomalies(px, split_fix=asset.kind == "index")
     notes.extend(f"{asset.name}: {n}" for n in fixes)
     if asset.currency == "USD" and req.currency == "JPY":
         fx = store.get(resolve("fx", "USDJPY"), req.start, req.end, False)
@@ -148,6 +149,10 @@ def run_backtest(store: PriceStore, req: BacktestIn) -> dict:
     if req.strategy != "rebalance" and len(req.assets) != 1:
         raise BadRequest("複数の銘柄を指定できるのは定期リバランスだけです")
     assets = [resolve(a.kind, a.code) for a in req.assets]
+    currencies = {a.currency for a in assets}
+    if req.currency == "LOCAL" and len(currencies) > 1:
+        raise BadRequest("通貨の異なる銘柄を組み合わせるときは、円表示だけ使えます")
+    display_currency = "USD" if req.currency == "LOCAL" and currencies == {"USD"} else "JPY"
     names = {a.code: a.name for a in assets}
     notes: list[str] = []
     flags = {"stale": False}
@@ -218,6 +223,7 @@ def run_backtest(store: PriceStore, req: BacktestIn) -> dict:
             "stale": flags["stale"],
             "notes": notes,
             "asset_names": names,
+            "display_currency": display_currency,
         }
     )
     return out

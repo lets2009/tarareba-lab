@@ -32,6 +32,9 @@ export default function BacktestPage({ meta }: { meta: Meta }) {
   const hasUsd = assets.some((a) => a.kind === 'us_stock' || (a.kind === 'index' && ['SPX', 'DJI', 'NDX'].includes(a.code)))
   const hasStock = assets.some((a) => a.kind === 'jp_stock' || a.kind === 'us_stock')
   const strategies = useMemo(() => meta.strategies, [meta])
+  const allUsd = assets.every((a) => a.kind === 'us_stock' || (a.kind === 'index' && ['SPX', 'DJI', 'NDX'].includes(a.code)))
+  const effCurrency = !multi && allUsd && currency === 'LOCAL' ? 'LOCAL' : 'JPY'
+  const unit = effCurrency === 'LOCAL' ? 'ドル' : '円'
 
   const changeStrategy = (key: string) => {
     setStrategy(key)
@@ -64,7 +67,7 @@ export default function BacktestPage({ meta }: { meta: Meta }) {
         leverage: isFx ? leverage : 1,
         direction: isFx ? direction : 'long',
         use_lot: useLot,
-        currency
+        currency: effCurrency
       }
       setResult(await window.moshimo.api('/backtest', { method: 'POST', body: JSON.stringify(body) }))
     } catch (e: any) {
@@ -90,7 +93,7 @@ export default function BacktestPage({ meta }: { meta: Meta }) {
         </fieldset>
         <details>
           <summary>詳細設定</summary>
-          <label className="field"><span>{strategy === 'dca' ? '最初にまとめて投資する額（円）' : '初期資金（円）'}</span>
+          <label className="field"><span>{strategy === 'dca' ? `最初にまとめて投資する額（${unit}）` : `初期資金（${unit}）`}</span>
             <input type="number" aria-label="初期資金" min={0} step={10000} value={initialCash} onChange={(e) => setInitialCash(Number(e.target.value))} />
           </label>
           {strategy !== 'dca' && strategy !== 'rebalance' && (
@@ -124,7 +127,7 @@ export default function BacktestPage({ meta }: { meta: Meta }) {
             <label className="check"><input type="checkbox" checked={useLot} onChange={(e) => setUseLot(e.target.checked)} /> 単元株（日本株は100株単位）で売買する</label>
           )}
           <label className="check"><input type="checkbox" checked={adjusted} onChange={(e) => setAdjusted(e.target.checked)} /> 配当・分割を調整した価格を使う</label>
-          {hasUsd && (
+          {hasUsd && !multi && (
             <label className="field"><span>表示通貨</span>
               <select aria-label="表示通貨" value={currency} onChange={(e) => setCurrency(e.target.value as any)}>
                 <option value="JPY">円（ドル円で換算）</option>

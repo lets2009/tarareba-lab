@@ -37,6 +37,10 @@ function createWindow(): void {
       sandbox: true
     }
   })
+  // アプリ外のページへ移動させない（ドロップや悪意あるリンクで preload の API を外部ページに渡さないため）
+  win.webContents.on('will-navigate', (e, url) => {
+    if (url !== win?.webContents.getURL()) e.preventDefault()
+  })
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (ALLOWED_EXTERNAL.some((r) => r.test(url))) shell.openExternal(url)
     return { action: 'deny' }

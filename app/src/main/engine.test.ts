@@ -18,7 +18,7 @@ function setup() {
     return c as never
   })
   const killTree = vi.fn(async () => {})
-  const eng = new EngineProcess({ command: 'py', args: ['-m', 'moshimo'], dataDir: 'D:/data', spawner, killTree, readyTimeoutMs: 20000 })
+  const eng = new EngineProcess({ command: 'py', args: ['-m', 'moshimo'], dataDir: 'D:/data', spawner, killTree })
   return { eng, children, spawner, killTree }
 }
 
@@ -46,12 +46,26 @@ describe('EngineProcess', () => {
     expect((await p).port).toBe(6000)
   })
 
-  it('rejects when READY does not arrive in 20s', async () => {
-    const { eng } = setup()
+  it('rejects when READY does not arrive in 60s and kills the child', async () => {
+    const { eng, children, spawner, killTree } = setup()
     const p = eng.start()
     const assertion = expect(p).rejects.toThrow('計算エンジンを起動できませんでした')
     await vi.advanceTimersByTimeAsync(20001)
+    expect(killTree).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(40000)
     await assertion
+    expect(killTree).toHaveBeenCalledWith(4242)
+    children[0].emit('exit', 1)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(spawner).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not pipe stderr (a full pipe would block the engine)', async () => {
+    const { eng, children, spawner } = setup()
+    const p = eng.start()
+    children[0].stdout.emit('data', Buffer.from('READY 1\n'))
+    await p
+    expect((spawner as any).mock.calls[0][2].stdio).toEqual(['ignore', 'pipe', 'ignore'])
   })
 
   it('restarts once on unexpected exit', async () => {

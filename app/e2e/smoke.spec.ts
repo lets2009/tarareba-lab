@@ -50,3 +50,14 @@ test('second launch exits and keeps the first window', async () => {
   await expect(w.locator('#strategy')).toBeVisible()
   await app.close()
 })
+
+test('window cannot navigate away from the app', async () => {
+  const app = await launch(mkdtempSync(join(tmpdir(), 'moshimo-e2e-')))
+  const w = await app.firstWindow()
+  await expect(w.locator('#strategy')).toBeVisible({ timeout: 60_000 })
+  const before = w.url()
+  await w.evaluate(() => { location.href = 'https://example.com/' }).catch(() => {})
+  await w.waitForTimeout(1500)
+  expect(w.url()).toBe(before)
+  await app.close()
+})
