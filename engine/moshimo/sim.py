@@ -36,6 +36,8 @@ class Trade:
     exit_price: float | None
     pnl: float | None
     entry_cost: float = 0.0  # 新規時の手数料
+    symbol: str = ""  # 複数銘柄のとき
+    note: str = ""  # 積立買付・リバランス売/買 など
 
 
 @dataclass

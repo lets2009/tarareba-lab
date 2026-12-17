@@ -110,4 +110,7 @@ def test_registry_complete():
     for s in STRATEGIES.values():
         assert s.name_ja
         for p in s.params:
-            assert p.min <= p.default <= p.max
+            if p.choices:
+                assert p.default in p.choices
+            else:
+                assert p.min <= p.default <= p.max
