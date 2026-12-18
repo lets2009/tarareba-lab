@@ -69,7 +69,13 @@ def main() -> int:
         req = urllib.request.Request(SEC, headers={"User-Agent": ua})
         with urllib.request.urlopen(req, timeout=60) as res:
             raw = json.load(res)
-        us = sorted({v["ticker"].upper().replace("-", "."): {"c": v["ticker"].upper().replace("-", "."), "n": v["title"]} for v in raw.values()}.values(), key=lambda x: x["c"])
+        # SEC の一覧はおおむね時価総額の大きい順。その順番のまま残す（名前で探したとき大きい会社から出る）
+        seen: dict[str, dict] = {}
+        for v in raw.values():
+            c = v["ticker"].upper().replace("-", ".")
+            if re.fullmatch(r"[A-Z]{1,5}(\.[A-Z]{1,2})?", c) and c not in seen:
+                seen[c] = {"c": c, "n": v["title"]}
+        us = list(seen.values())
         (OUT / "symbols-us.json").write_text(json.dumps(us, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         print(f"symbols-us.json: {len(us)} 件")
     else:
