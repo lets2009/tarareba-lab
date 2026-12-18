@@ -16,7 +16,7 @@ let win: BrowserWindow | null = null
 let engine: EngineProcess | null = null
 let engineReady: Promise<unknown> | null = null
 
-const ALLOWED_EXTERNAL = [/^https:\/\/mileage-techno\.com\//, /^https:\/\/github\.com\/lets2009\/moshimo-backtest/, /^https:\/\/finance\.yahoo\.com\//, /^https:\/\/toushin-lib\.fwg\.ne\.jp\//]
+const ALLOWED_EXTERNAL = [/^https:\/\/mileage-techno\.com\//, /^https:\/\/github\.com\/lets2009\/moshimo-backtest/, /^https:\/\/finance\.yahoo\.com\//, /^https:\/\/toushin-lib\.fwg\.ne\.jp\//, /^https:\/\/disclosure2\.edinet-fsa\.go\.jp\//, /^https:\/\/www\.digital\.go\.jp\/resources\/open_data\//]
 
 function engineCommand(): { command: string; args: string[]; cwd?: string } {
   if (isDev) {

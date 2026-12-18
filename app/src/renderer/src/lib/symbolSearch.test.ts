@@ -1,0 +1,41 @@
+import { normalize, searchSymbols, type SymbolEntry } from './symbolSearch'
+
+const JP: SymbolEntry[] = [
+  { c: '7203', n: 'トヨタ自動車', y: 'トヨタジドウシャ', i: '輸送用機器' },
+  { c: '8015', n: '豊田通商', y: 'トヨタツウショウ', i: '卸売業' },
+  { c: '7201', n: '日産自動車', y: 'ニッサンジドウシャ', i: '輸送用機器' },
+  { c: '409A', n: 'オリオンビール', y: 'オリオンビール', i: '食料品' },
+  { c: '1720', n: '東急建設', y: 'トウキュウケンセツ', i: '建設業' }
+]
+
+it('normalizes hiragana, half-width kana and case', () => {
+  expect(normalize('とよた')).toBe('トヨタ')
+  expect(normalize('ﾄﾖﾀ')).toBe('トヨタ')
+  expect(normalize(' Ａｐｐｌｅ ')).toBe('apple')
+})
+
+it('finds by kanji, hiragana, katakana and half-width', () => {
+  for (const q of ['トヨタ', 'とよた', 'ﾄﾖﾀ', 'トヨタ自動']) expect(searchSymbols(JP, q)[0].c).toBe('7203')
+  expect(searchSymbols(JP, '豊田').map((x) => x.c)).toEqual(['8015'])
+})
+
+it('name prefix beats partial match', () => {
+  expect(searchSymbols(JP, 'トウキュウ').map((x) => x.c)).toEqual(['1720'])
+  expect(searchSymbols([...JP, { c: '9999', n: 'ABCトウキュウ' }], 'トウキュウ').map((x) => x.c)).toEqual(['1720', '9999'])
+})
+
+it('code exact beats code prefix beats name match', () => {
+  expect(searchSymbols(JP, '7203')[0].c).toBe('7203')
+  expect(searchSymbols(JP, '72').map((x) => x.c)).toEqual(['7201', '7203'])
+  expect(searchSymbols(JP, '409a')[0].c).toBe('409A')
+})
+
+it('name matches keep list order (list is sorted by company size)', () => {
+  expect(searchSymbols(JP, 'ジドウシャ').map((x) => x.c)).toEqual(['7203', '7201'])
+  expect(searchSymbols(JP, 'トヨタ').map((x) => x.c)).toEqual(['7203', '8015'])
+})
+
+it('empty query gives nothing, limit applies', () => {
+  expect(searchSymbols(JP, '  ')).toEqual([])
+  expect(searchSymbols(JP, 'ト', 1)).toHaveLength(1)
+})
