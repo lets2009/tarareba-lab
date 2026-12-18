@@ -264,3 +264,40 @@ it('shows fund trade quantity in 口 with price unit note', async () => {
   expect(await screen.findByText('29,412 口')).toBeInTheDocument()
   expect(screen.getByText(/1万口あたり/)).toBeInTheDocument()
 })
+
+it('suggests japanese stocks by company name and picks by click', async () => {
+  const calls = mockApi()
+  await ready()
+  await userEvent.type(screen.getByLabelText('銘柄コード'), 'とよた')
+  await userEvent.click(await screen.findByRole('option', { name: /トヨタ自動車/ }))
+  expect(screen.getByLabelText('銘柄コード')).toHaveValue('7203')
+  expect(screen.getByText(/トヨタ自動車（輸送用機器）/)).toBeInTheDocument()
+  expect(screen.queryByRole('listbox')).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: '検証する' }))
+  await waitFor(() => expect(calls).toHaveLength(1))
+  expect(calls[0].assets[0]).toMatchObject({ kind: 'jp_stock', code: '7203' })
+})
+
+it('picks a suggestion with arrow keys and enter', async () => {
+  mockApi()
+  await ready()
+  const input = screen.getByLabelText('銘柄コード')
+  await userEvent.type(input, 'ﾄﾖﾀ')
+  await userEvent.keyboard('{ArrowDown}{Enter}')
+  expect(input).toHaveValue('7203')
+})
+
+it('suggests us stocks by katakana alias', async () => {
+  mockApi()
+  await ready()
+  await userEvent.click(screen.getByRole('radio', { name: '米国株' }))
+  await userEvent.type(screen.getByLabelText('銘柄コード'), 'あっぷる')
+  await userEvent.click(await screen.findByRole('option', { name: /Apple/ }))
+  expect(screen.getByLabelText('銘柄コード')).toHaveValue('AAPL')
+})
+
+it('shows data source credit for the stock list', async () => {
+  mockApi()
+  await ready()
+  expect(screen.getByText(/EDINET/)).toBeInTheDocument()
+})

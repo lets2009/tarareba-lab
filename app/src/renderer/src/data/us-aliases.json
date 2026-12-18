@@ -1,0 +1,22 @@
+[
+{"c":"AAPL","n":"Apple","y":"アップル"},{"c":"MSFT","n":"Microsoft","y":"マイクロソフト"},{"c":"NVDA","n":"NVIDIA","y":"エヌビディア"},
+{"c":"AMZN","n":"Amazon.com","y":"アマゾン"},{"c":"GOOGL","n":"Alphabet (Google) Class A","y":"グーグル アルファベット"},{"c":"META","n":"Meta Platforms","y":"メタ フェイスブック"},
+{"c":"TSLA","n":"Tesla","y":"テスラ"},{"c":"BRK.B","n":"Berkshire Hathaway Class B","y":"バークシャー・ハサウェイ"},{"c":"AVGO","n":"Broadcom","y":"ブロードコム"},
+{"c":"TSM","n":"Taiwan Semiconductor (TSMC) ADR","y":"ティーエスエムシー 台湾積体電路"},{"c":"ASML","n":"ASML Holding","y":"エーエスエムエル"},{"c":"AMD","n":"Advanced Micro Devices","y":"エーエムディー"},
+{"c":"INTC","n":"Intel","y":"インテル"},{"c":"QCOM","n":"Qualcomm","y":"クアルコム"},{"c":"ARM","n":"Arm Holdings","y":"アーム"},
+{"c":"ORCL","n":"Oracle","y":"オラクル"},{"c":"CRM","n":"Salesforce","y":"セールスフォース"},{"c":"ADBE","n":"Adobe","y":"アドビ"},
+{"c":"CSCO","n":"Cisco Systems","y":"シスコシステムズ"},{"c":"IBM","n":"IBM","y":"アイビーエム"},{"c":"PLTR","n":"Palantir Technologies","y":"パランティア"},
+{"c":"NFLX","n":"Netflix","y":"ネットフリックス"},{"c":"DIS","n":"Walt Disney","y":"ディズニー"},{"c":"UBER","n":"Uber Technologies","y":"ウーバー"},
+{"c":"ABNB","n":"Airbnb","y":"エアビーアンドビー"},{"c":"PYPL","n":"PayPal","y":"ペイパル"},{"c":"SHOP","n":"Shopify","y":"ショッピファイ"},
+{"c":"V","n":"Visa","y":"ビザ"},{"c":"MA","n":"Mastercard","y":"マスターカード"},{"c":"JPM","n":"JPMorgan Chase","y":"ジェーピーモルガン"},
+{"c":"KO","n":"Coca-Cola","y":"コカ・コーラ"},{"c":"PEP","n":"PepsiCo","y":"ペプシコ"},{"c":"MCD","n":"McDonald's","y":"マクドナルド"},
+{"c":"SBUX","n":"Starbucks","y":"スターバックス"},{"c":"NKE","n":"Nike","y":"ナイキ"},{"c":"COST","n":"Costco Wholesale","y":"コストコ"},
+{"c":"WMT","n":"Walmart","y":"ウォルマート"},{"c":"PG","n":"Procter & Gamble","y":"プロクター・アンド・ギャンブル ピーアンドジー"},{"c":"JNJ","n":"Johnson & Johnson","y":"ジョンソン・エンド・ジョンソン"},
+{"c":"PFE","n":"Pfizer","y":"ファイザー"},{"c":"MRK","n":"Merck & Co.","y":"メルク"},{"c":"LLY","n":"Eli Lilly","y":"イーライリリー"},
+{"c":"UNH","n":"UnitedHealth Group","y":"ユナイテッドヘルス"},{"c":"XOM","n":"Exxon Mobil","y":"エクソンモービル"},{"c":"CVX","n":"Chevron","y":"シェブロン"},
+{"c":"BA","n":"Boeing","y":"ボーイング"},{"c":"CAT","n":"Caterpillar","y":"キャタピラー"},{"c":"GE","n":"GE Aerospace","y":"ゼネラル・エレクトリック"},
+{"c":"F","n":"Ford Motor","y":"フォード"},{"c":"GM","n":"General Motors","y":"ゼネラルモーターズ"},
+{"c":"SPY","n":"SPDR S&P 500 ETF","y":"エスアンドピー500 ETF"},{"c":"VOO","n":"Vanguard S&P 500 ETF","y":"バンガード エスアンドピー500 ETF"},
+{"c":"VTI","n":"Vanguard Total Stock Market ETF","y":"バンガード 全米株式 ETF"},{"c":"VT","n":"Vanguard Total World Stock ETF","y":"バンガード 全世界株式 ETF"},
+{"c":"QQQ","n":"Invesco QQQ (NASDAQ-100) ETF","y":"ナスダック100 ETF"}
+]

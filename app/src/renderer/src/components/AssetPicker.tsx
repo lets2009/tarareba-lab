@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { AssetInput, AssetKind, FundInfo, Meta } from '../lib/types'
 import FundImport from './FundImport'
+import SymbolInput from './SymbolInput'
 
 const KINDS: { kind: AssetKind; label: string }[] = [
   { kind: 'jp_stock', label: '日本株' },
@@ -52,15 +53,7 @@ function CodeInput({ asset, meta, funds, onChange, id, onFundDelete }: { asset: 
         {meta.fx_pairs.map((p) => <option key={p} value={p}>{p.slice(0, 3)}/{p.slice(3)}</option>)}
       </select>
     )
-  return (
-    <input
-      id={id}
-      aria-label="銘柄コード"
-      value={asset.code}
-      placeholder={asset.kind === 'jp_stock' ? '例: 7203' : '例: AAPL'}
-      onChange={(e) => onChange({ ...asset, code: e.target.value })}
-    />
-  )
+  return <SymbolInput id={id} market={asset.kind === 'us_stock' ? 'us' : 'jp'} value={asset.code} onChange={(code) => onChange({ ...asset, code })} />
 }
 
 function KindRadios({ asset, meta, funds, onChange, name, allowFx = true }: { asset: AssetInput; meta: Meta; funds: FundInfo[]; onChange: (a: AssetInput) => void; name: string; allowFx?: boolean }) {
