@@ -54,6 +54,24 @@ def edinet_rows(data: bytes) -> list[dict]:
     return rows
 
 
+def sec_user_agent() -> str | None:
+    """SEC に名乗る連絡先。環境変数 SEC_USER_AGENT（Windows はユーザー・システム環境変数の登録値も読む）。"""
+    ua = os.environ.get("SEC_USER_AGENT")
+    if ua or sys.platform != "win32":
+        return ua
+    import winreg
+
+    for root, path in ((winreg.HKEY_CURRENT_USER, "Environment"), (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment")):
+        try:
+            with winreg.OpenKey(root, path) as k:
+                v = winreg.QueryValueEx(k, "SEC_USER_AGENT")[0]
+                if v:
+                    return v
+        except OSError:
+            continue
+    return None
+
+
 def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     with urllib.request.urlopen(EDINET, timeout=60) as res:
@@ -64,7 +82,7 @@ def main() -> int:
     (OUT / "symbols-jp.json").write_text(json.dumps(jp, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"symbols-jp.json: {len(jp)} 件")
 
-    ua = os.environ.get("SEC_USER_AGENT")
+    ua = sec_user_agent()
     if ua:
         req = urllib.request.Request(SEC, headers={"User-Agent": ua})
         with urllib.request.urlopen(req, timeout=60) as res:
@@ -73,7 +91,10 @@ def main() -> int:
         seen: dict[str, dict] = {}
         for v in raw.values():
             c = v["ticker"].upper().replace("-", ".")
-            if re.fullmatch(r"[A-Z]{1,5}(\.[A-Z]{1,2})?", c) and c not in seen:
+            # 種類株（BRK.B など）は残し、ワラント・ユニット・ライツ（.WT／末尾 W・U・R の5文字）は除く
+            if not re.fullmatch(r"[A-Z]{1,5}(\.[A-C])?", c) or (len(c) == 5 and c[-1] in "WUR"):
+                continue
+            if c not in seen:
                 seen[c] = {"c": c, "n": v["title"]}
         us = list(seen.values())
         (OUT / "symbols-us.json").write_text(json.dumps(us, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
