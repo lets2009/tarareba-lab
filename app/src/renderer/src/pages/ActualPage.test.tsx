@@ -87,3 +87,17 @@ it('app has tabs to switch to the actual page', async () => {
   await userEvent.click(screen.getByRole('tab', { name: '戦略を試す' }))
   expect(screen.getByLabelText('戦略')).toBeInTheDocument()
 })
+
+it('tabs look like tabs: each has a description and controls a labelled panel', async () => {
+  localStorage.setItem('moshimo.firstRunAccepted', '1')
+  mock()
+  render(<App />)
+  const t1 = await screen.findByRole('tab', { name: '戦略を試す' })
+  expect(t1).toHaveAttribute('aria-selected', 'true')
+  expect(screen.getByText('売買ルールを過去の価格で計算')).toBeInTheDocument()
+  expect(screen.getByText('楽天の取引履歴を指数と比べる')).toBeInTheDocument()
+  expect(screen.getByRole('tabpanel', { name: '戦略を試す' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('tab', { name: '実際の売買と比べる' }))
+  expect(screen.getByRole('tabpanel', { name: '実際の売買と比べる' })).toBeInTheDocument()
+  expect(screen.getByRole('tab', { name: '実際の売買と比べる' })).toHaveAttribute('aria-selected', 'true')
+})

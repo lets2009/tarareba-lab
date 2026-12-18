@@ -4,7 +4,8 @@ import { mkdtempSync, existsSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const EXE = join(__dirname, '..', 'dist', 'win-unpacked', 'タラレバラボ.exe')
+// 起動中のアプリでファイルが使えないときは MOSHIMO_E2E_DIST で別の出力先を指定できる
+const EXE = join(__dirname, '..', process.env.MOSHIMO_E2E_DIST ?? 'dist', 'win-unpacked', 'タラレバラボ.exe')
 
 function engineRunning(): boolean {
   const out = execFileSync('tasklist', ['/FI', 'IMAGENAME eq moshimo-engine.exe', '/NH'], { encoding: 'utf8' })
