@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { searchSymbols, type SymbolEntry } from '../lib/symbolSearch'
 import JP from '../data/symbols-jp.json'
 import US_LIST from '../data/symbols-us.json'
@@ -16,6 +16,13 @@ export default function SymbolInput({ id, market, value, onChange }: { id: strin
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   const listId = useId()
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const show = () => {
+    // 離れた直後に戻って入力したとき、閉じる予約で候補が消えないようにする
+    if (closeTimer.current) clearTimeout(closeTimer.current)
+    closeTimer.current = null
+    setOpen(true)
+  }
   const hits = useMemo(() => (open ? searchSymbols(list, value) : []), [list, value, open])
   const chosen = useMemo(() => list.find((e) => e.c === value.trim().toUpperCase()), [list, value])
   useEffect(() => setActive(-1), [value])
@@ -39,10 +46,12 @@ export default function SymbolInput({ id, market, value, onChange }: { id: strin
         placeholder={market === 'jp' ? '会社名かコード（例: トヨタ、7203）' : '会社名かティッカー（例: アップル、AAPL）'}
         onChange={(e) => {
           onChange(e.target.value)
-          setOpen(true)
+          show()
         }}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onFocus={show}
+        onBlur={() => {
+          closeTimer.current = setTimeout(() => setOpen(false), 150)
+        }}
         onKeyDown={(e) => {
           if (!hits.length) return
           if (e.key === 'ArrowDown') {

@@ -26,7 +26,9 @@ it('name prefix beats partial match', () => {
 
 it('code exact beats code prefix beats name match', () => {
   expect(searchSymbols(JP, '7203')[0].c).toBe('7203')
-  expect(searchSymbols(JP, '72').map((x) => x.c)).toEqual(['7201', '7203'])
+  // コード前方一致も一覧の並び順（大きい会社から）
+  expect(searchSymbols(JP, '72').map((x) => x.c)).toEqual(['7203', '7201'])
+  expect(searchSymbols([{ c: 'NVA', n: 'Nova' }, { c: 'NVDA', n: 'NVIDIA' }].reverse(), 'nv')[0].c).toBe('NVDA')
   expect(searchSymbols(JP, '409a')[0].c).toBe('409A')
 })
 

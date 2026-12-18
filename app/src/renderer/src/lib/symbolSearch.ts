@@ -25,7 +25,7 @@ function prep(list: SymbolEntry[]) {
   return p
 }
 
-/** コード完全一致 > コード前方一致（コード順）> 名前・読み前方一致 > 部分一致（一覧の並び順＝大きい会社から）。 */
+/** コード完全一致 > コード前方一致 > 名前・読み前方一致 > 部分一致。同じ順位は一覧の並び順（大きい会社から）。 */
 export function searchSymbols(list: SymbolEntry[], query: string, limit = 10): SymbolEntry[] {
   const q = normalize(query)
   if (!q) return []
@@ -38,6 +38,6 @@ export function searchSymbols(list: SymbolEntry[], query: string, limit = 10): S
     else if (x.keys.some((k) => k.includes(q))) rank = 3
     if (rank >= 0) hits.push({ rank, pos, e: x.e })
   }
-  hits.sort((a, b) => a.rank - b.rank || (a.rank <= 1 ? a.e.c.localeCompare(b.e.c) : a.pos - b.pos))
+  hits.sort((a, b) => a.rank - b.rank || a.pos - b.pos)
   return hits.slice(0, limit).map((h) => h.e)
 }
