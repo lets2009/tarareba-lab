@@ -8,6 +8,7 @@ engine/dist/
 node_modules/
 app/out/
 app/dist/
+app/dist-preview/
 app/resources/engine/
 test-results/
 playwright-report/
