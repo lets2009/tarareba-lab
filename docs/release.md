@@ -10,6 +10,6 @@
 5. GitHub へ: `git push github main --tags`（初回のみ `git remote add github https://github.com/lets2009/tarareba-lab.git`）
 6. GitHub Release を作成し、`app/dist/` の `tarareba-lab-Setup-<version>.exe`・`.blockmap`・`latest.yml` を添付する（自動更新は `latest.yml` を見る）。
    - 例: `gh release create v<version> app/dist/tarareba-lab-Setup-<version>.exe app/dist/tarareba-lab-Setup-<version>.exe.blockmap app/dist/latest.yml --repo lets2009/tarareba-lab --title "v<version>" --notes "<変更点>"`
-7. インストール→起動→実データで 1 回検証→アンインストールを確認する。
+7. インストール→起動→実データで 1 回検証→アンインストールを確認する。手順と記録の書式は [release-check.md](release-check.md)。
 
 公開（初回の public 化・Release 作成）はオーナーの承認後に行う。
