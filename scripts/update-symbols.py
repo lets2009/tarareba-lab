@@ -24,7 +24,10 @@ EDINET = "https://disclosure2dl.edinet-fsa.go.jp/searchdocument/codelist/Edinetc
 SEC = "https://www.sec.gov/files/company_tickers.json"
 
 _NAME_DROP = re.compile(r"株式会社|（株）|\(株\)|有限会社|合同会社")
-_YOMI_DROP = re.compile(r"カブシキガイシャ|カブシキカイシャ|ユウゲンガイシャ|ゴウドウガイシャ")
+# EDINET のヨミは小書き文字を大きく書く会社（カブシキガイシヤ）や誤記（カブキシ・カプシキ・ガブシキ等）がある。
+# 社名の途中を消さないよう、先頭か末尾にあるときだけ除く。
+_KAISHA = r"(?:[カガ]イ?[ブプ](?:シキ|キシ|シ)イ?|ユウゲン|ゴウドウ)[ガカ]イシ[ャヤ]"
+_YOMI_DROP = re.compile(rf"^[\s　]*{_KAISHA}|{_KAISHA}[\s　]*$")
 
 
 def clean(s: str, drop: re.Pattern) -> str:

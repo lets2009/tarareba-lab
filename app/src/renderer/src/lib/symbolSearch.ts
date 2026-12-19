@@ -5,11 +5,15 @@ export interface SymbolEntry {
   i?: string // 業種
 }
 
-/** 検索用に正規化: 全角半角・ひらがな→カタカナ・英字小文字、空白と「・」を除く */
+const SMALL_KANA: Record<string, string> = { ァ: 'ア', ィ: 'イ', ゥ: 'ウ', ェ: 'エ', ォ: 'オ', ッ: 'ツ', ャ: 'ヤ', ュ: 'ユ', ョ: 'ヨ', ヮ: 'ワ', ヵ: 'カ', ヶ: 'ケ' }
+
+/** 検索用に正規化: 全角半角・ひらがな→カタカナ・小書き→大書き・英字小文字、空白と「・」を除く
+ *  （EDINET のヨミは「キヤツシユ」のように小書き文字を大きく書く会社があるため、両方を大書きにそろえる） */
 export function normalize(s: string): string {
   return (s ?? '')
     .normalize('NFKC')
     .replace(/[\u3041-\u3096]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 0x60))
+    .replace(/[ァィゥェォッャュョヮヵヶ]/g, (ch) => SMALL_KANA[ch])
     .toLowerCase()
     .replace(/[\s・･\-‐]/g, '')
 }

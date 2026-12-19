@@ -41,3 +41,18 @@ it('empty query gives nothing, limit applies', () => {
   expect(searchSymbols(JP, '  ')).toEqual([])
   expect(searchSymbols(JP, 'ト', 1)).toHaveLength(1)
 })
+
+it('bundled yomi has no 株式会社 left at either end (so name-prefix search works)', async () => {
+  const jp = (await import('../data/symbols-jp.json')).default as SymbolEntry[]
+  const left = jp.filter((x) => /^[カガ]イ?[ブプ](シキ|キシ|シ)イ?[ガカ]イシ[ャヤ]|[カガ]イ?[ブプ](シキ|キシ|シ)イ?[ガカ]イシ[ャヤ]$/.test(x.y ?? ''))
+  expect(left.map((x) => `${x.c} ${x.y}`)).toEqual([])
+  expect(searchSymbols(jp, 'ひがしほーるでぃんぐす')[0].c).toBe('9029')
+})
+
+it('small kana match their full-size forms (EDINET writes some yomi with full-size kana)', async () => {
+  expect(normalize('きゃっしゅ')).toBe(normalize('キヤツシユ'))
+  const jp = (await import('../data/symbols-jp.json')).default as SymbolEntry[]
+  expect(searchSymbols(jp, 'にほんかんりゅう')[0].c).toBe('1771') // ヨミ: ニホンカンリユウコウギヨウ
+  expect(searchSymbols(jp, 'みつびしゆーえふじぇい')[0].c).toBe('8306') // ヨミ: ミツビシユーエフジエイ…
+  expect(searchSymbols(JP, 'とよたじどうしゃ')[0].c).toBe('7203') // 小書きで書かれたヨミも従来どおり
+})
