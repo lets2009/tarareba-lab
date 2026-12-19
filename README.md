@@ -14,7 +14,7 @@
 
 ## ダウンロードとインストール
 
-1. [Releases](https://github.com/lets2009/moshimo-backtest/releases) から `tarareba-lab-Setup-<バージョン>.exe` をダウンロードします。
+1. [Releases](https://github.com/lets2009/tarareba-lab/releases) から `tarareba-lab-Setup-<バージョン>.exe` をダウンロードします。
 2. ダブルクリックしてインストールします（管理者権限は不要です）。
 3. **「Windows によって PC が保護されました」と表示された場合**: 本ソフトはコード署名をしていないため表示されます。「詳細情報」→「実行」を押すとインストールできます。
 
@@ -30,7 +30,7 @@
 ## プライバシー
 
 入力した内容や結果を外部に送信することはありません。通信するのは、価格の取得（Yahoo Finance）と更新の確認（GitHub）だけです。
-価格データはパソコン内（`%APPDATA%\moshimo-backtest`）に保存し、2 回目からは差分だけを取得します。
+価格データはパソコン内（`%APPDATA%\タラレバラボ`）に保存し、2 回目からは差分だけを取得します。
 
 ## 開発者向け
 

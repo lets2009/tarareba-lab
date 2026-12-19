@@ -24,4 +24,4 @@ nsis:
 publish:
   provider: github
   owner: lets2009
-  repo: moshimo-backtest
+  repo: tarareba-lab
