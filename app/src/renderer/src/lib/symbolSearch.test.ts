@@ -41,3 +41,10 @@ it('empty query gives nothing, limit applies', () => {
   expect(searchSymbols(JP, '  ')).toEqual([])
   expect(searchSymbols(JP, 'ト', 1)).toHaveLength(1)
 })
+
+it('bundled yomi has no 株式会社 left at either end (so name-prefix search works)', async () => {
+  const jp = (await import('../data/symbols-jp.json')).default as SymbolEntry[]
+  const left = jp.filter((x) => /^[カガ]イ?[ブプ](シキ|キシ|シ)イ?[ガカ]イシ[ャヤ]|[カガ]イ?[ブプ](シキ|キシ|シ)イ?[ガカ]イシ[ャヤ]$/.test(x.y ?? ''))
+  expect(left.map((x) => `${x.c} ${x.y}`)).toEqual([])
+  expect(searchSymbols(jp, 'ひがしほーるでぃんぐす')[0].c).toBe('9029')
+})
